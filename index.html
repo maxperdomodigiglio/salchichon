@@ -393,6 +393,7 @@ button.action-btn.secondary{
 }
 #touch-controls .btn.jump{ font-size:16px; }
 #touch-controls .btn.shoot{ font-size:16px; }
+@media (max-width:520px){ #h-title{ display:none !important; } #hud{ font-size:11px; } }
 </style>
 </head>
 <body>
@@ -401,6 +402,7 @@ button.action-btn.secondary{
     <span id="h-title">★ SUPER DACHSHUND</span>
     <span><span id="h-bones-mini"></span> <span class="val" id="h-bones">0</span></span>
     <span>♥ <span class="val" id="h-lives">3</span></span>
+    <span>PUNTOS <span class="val" id="h-score">0</span></span>
     <span>NIVEL <span class="val" id="h-level">1</span></span>
     <span id="h-ammo" style="display:none;color:#ffd34d;font-weight:700;">● <span id="h-shots">0</span></span>
     <span id="h-extra" style="color:#888;font-size:12px;">Z=saltar &nbsp;·&nbsp; X=disparar &nbsp;·&nbsp; P=pausa</span>
@@ -456,7 +458,7 @@ button.action-btn.secondary{
     <div><span>P</span> Pausa</div>
   </div>
   <p class="touch-hint">Flechas para moverte · JUMP salta (mantené para saltar más alto) · FIRE dispara huesos</p>
-  <p class="hint">Pradera con trampolines · Caverna a oscuras · Carrera en patineta · Islas de Nordeltopolis</p>
+  <p class="hint">Pradera con trampolines · Caverna con trampas · Carrera en patineta · Islas de Nordeltopolis</p>
   <button class="action-btn" id="btn-start">▶ JUGAR AHORA</button>
 </div>
 
@@ -647,6 +649,18 @@ let levelTransitioning = false;
 let levelW = 200;             // ancho del nivel en tiles
 let runState = null;          // lo que se conserva al reaparecer en un checkpoint
 let GOD = false;              // solo para pruebas automáticas
+let score = 0;                // puntaje de la partida
+let bestScore = 0;            // récord guardado en el navegador
+try { bestScore = parseInt(localStorage.getItem('sdb_best') || '0', 10) || 0; } catch(e){}
+function addScore(n){
+  score += n;
+  if(score > bestScore) bestScore = score;
+  const el = document.getElementById('h-score');
+  if(el) el.textContent = score;
+}
+function saveBest(){
+  try { localStorage.setItem('sdb_best', String(bestScore)); } catch(e){}
+}
 
 // Tiles que el jugador y enemigos consideran sólidos
 const SOLID = new Set(['gnd','brk','qb','qbLife','ptop','pbod','ftop','fbod','sld','stone','dngnd','fall','ice','grassIsle','bridge','sand','door']);
@@ -694,7 +708,7 @@ function removeTile(t){
 function startGame(){
   document.getElementById('msg-main').classList.add('hidden');
   document.getElementById('msg').classList.add('hidden');
-  lives = 3; bones = 0; shots = 0; playerBullets = [];
+  lives = 3; bones = 0; shots = 0; playerBullets = []; score = 0;
   totalBonesEarned = 0; bonesSinceLastLife = 0;
   paused = false;
   initLevel(1);
@@ -764,6 +778,7 @@ function initLevel(lvl, isRespawn){
 function hud(){
   document.getElementById('h-lives').textContent = lives;
   document.getElementById('h-bones').textContent = bones;
+  const sc = document.getElementById('h-score'); if(sc) sc.textContent = score;
   const lvlEl = document.getElementById('h-level');
   lvlEl.textContent = level;
   lvlEl.className = level===2?'val lvl2':level===3?'val lvl3':level===4?'val lvl4':'val';
@@ -787,6 +802,7 @@ function rewardBone(amount){
   bones += amount;
   totalBonesEarned += amount;
   bonesSinceLastLife += amount;
+  score += 10 * amount;
   if(bonesSinceLastLife >= 100){
     bonesSinceLastLife -= 100;
     lives++;
@@ -968,7 +984,7 @@ function buildLevel1(){
 
 // ═══════════════════════════════════════════════════════════════
 //  MUNDO 2 — CAVERNA
-//  A oscuras: solo se ve alrededor del perro y de los cristales.
+//  Caverna de piedra iluminada de forma pareja, con cristales.
 //  Estalactitas que caen, puentes que se desmoronan, murciélagos
 //  y el Gato Rey al final.
 // ═══════════════════════════════════════════════════════════════
@@ -1288,7 +1304,7 @@ function resolveY(obj, onHead){
 function hitBlock(t){
   if(t.t==='qb' && !t.hit){
     t.hit = true; runState.hit.add(t.id);
-    shots += 5; hud();
+    shots += 5; score += 50; hud();
     showFloatingText('+5', t.x + TILE/2, t.y - 8, '#ffd34d');
     items.push({x:t.x+5, y:t.y-2, w:10, h:10, alive:true, ft:0, popup:true, pvy:-4, ptimer:38, golden:true});
     burst(t.x+TILE/2, t.y+TILE/2, '#ffd34d', 10);
@@ -1296,7 +1312,7 @@ function hitBlock(t){
     cam.shakeT = 6;
   } else if(t.t==='qbLife' && !t.hit){
     t.hit = true; runState.hit.add(t.id);
-    lives++; hud();
+    lives++; score += 200; hud();
     showFloatingText('+1 ♥', t.x + TILE/2, t.y - 8, '#ff80a0');
     items.push({x:t.x+4, y:t.y-2, w:12, h:12, alive:true, ft:0, popup:true, pvy:-4.2, ptimer:44, lifeBonus:true});
     burst(t.x+TILE/2, t.y+TILE/2, '#ff6080', 14);
@@ -1466,6 +1482,7 @@ function updatePlayer(){
     if(!c.active && P.x + P.w > c.x && P.x < c.x + 14 && P.y + P.h > c.y - 40){
       c.active = true;
       runState.cp = {x:c.x - 4, y:c.y};
+      addScore(200);
       burst(c.x + 6, c.y, '#40ff90', 16);
       showFloatingText('PUNTO DE CONTROL', c.x + 6, c.y - 30, '#80ffb0');
     }
@@ -1554,6 +1571,7 @@ function stompEnemy(e){
   e.dead = true; e.deadT = 0; e.vy = -3; e.vx = 0;
   P.vy = -6.2; P.jumping = false;
   if(P.skate) P.airJumps = 1;
+  score += 90;
   rewardBone(1);
   const col = e.kind==='squirrel' ? '#d8943c' : e.kind==='capi' ? '#a06030' : e.kind==='bat' ? '#b080ff' : '#ffd34d';
   burst(e.x+e.w/2, e.y+4, col, 14);
@@ -1568,6 +1586,7 @@ function touchEnemy(e){
   } else if(P.turbo > 0){
     // Con turbo la patineta se lleva puestos a los enemigos
     e.dead = true; e.deadT = 0; e.vy = -5; e.vx = 0;
+    score += 90;
     rewardBone(1);
     burst(e.x+e.w/2, e.y+4, '#ffe040', 16);
     showFloatingText('+1', e.x+e.w/2, e.y, '#ffd34d');
@@ -1750,11 +1769,13 @@ function updateEnemies(){
 function damageBoss(){
   if(!boss || !boss.alive || !boss.active || boss.hitFlash > 0) return false;
   boss.hp--; boss.hitFlash = 22;
+  addScore(250);
   cam.shakeT = 8;
   burst(boss.x + boss.w/2, boss.y + 8, '#ff4040', 16);
   if(boss.hp <= 0){
     boss.alive = false;
     projectiles = [];
+    addScore(2000); saveBest();
     burst(boss.x + boss.w/2, boss.y + boss.h/2, '#ffd34d', 50, 1.5);
     burst(boss.x + boss.w/2, boss.y + boss.h/2, '#ff4040', 30, 1.4);
     burst(boss.x + boss.w/2, boss.y + boss.h/2, '#ff8800', 35, 1.3);
@@ -1935,10 +1956,11 @@ function updateItems(){
       if(c.id != null && !c.renew) runState.taken.add(c.id);
       if(c.key){
         runState.key = true;
+        addScore(500);
         burst(c.x+7, c.y+7, '#ffe040', 24, 1.3);
         showFloatingText('¡LLAVE DORADA!', c.x+7, c.y - 8, '#ffe040');
       } else if(c.golden){
-        shots += 5;
+        shots += 5; addScore(50);
         burst(c.x+5, c.y, '#ffd34d', 10);
         burst(c.x+5, c.y, '#ffffff', 5);
         showFloatingText('+5', c.x, c.y, '#ffd34d');
@@ -1986,6 +2008,7 @@ function updatePlayerBullets(){
           break;
         }
         e.dead = true; e.deadT = 0; e.vy = -3;
+        score += 90;
         rewardBone(1);
         burst(e.x+e.w/2, e.y+e.h/2, '#ffd34d', 12);
         burst(e.x+e.w/2, e.y+e.h/2, '#ffffff', 6);
@@ -2009,10 +2032,11 @@ function checkGoal(){
   // Bandera (mundos 1 y 3)
   if(goal && P.x + P.w > goal.x){
     won = true; levelTransitioning = true;
+    addScore(1000); saveBest();
     burst(goal.x, goal.top + 20, '#ffd34d', 30, 1.4);
     if(level === 1){
       showMsg('¡MUNDO 1 COMPLETO!',
-        'Próximo: la Caverna del Gato Rey. Está oscuro: guiate por los cristales.',
+        'Próximo: la Caverna del Gato Rey. Ojo con las estalactitas y los murciélagos.',
         'CONTINUAR',
         ()=>{ initLevel(2); });
     } else {
@@ -2029,6 +2053,7 @@ function checkGoal(){
     if(P.x + P.w > cage.x - 6 && P.x < cage.x + cage.w + 6){
       if(runState.key){
         cage.open = true; won = true;
+        addScore(5000); saveBest();
         if(window._queenLulu) window._queenLulu.rescued = true;
         burst(cage.x + cage.w/2, cage.y + 10, '#ffe040', 30, 1.4);
         burst(cage.x + cage.w/2, cage.y + 10, '#ff80a0', 30, 1.4);
@@ -3615,7 +3640,7 @@ function drawLevelIntro(){
   if(alpha <= 0) return;
   const titles = [
     {t:'MUNDO 1 · PRADERA', s:'Rebotá en los hongos para llegar a las nubes', c:'#88e060'},
-    {t:'MUNDO 2 · CAVERNA', s:'A oscuras: ojo con las estalactitas', c:'#a060ff'},
+    {t:'MUNDO 2 · CAVERNA', s:'Estalactitas, murciélagos y el Gato Rey', c:'#a060ff'},
     {t:'MUNDO 3 · WONDER WIENER', s:'Agarrá la patineta: doble salto y turbo', c:'#40d8c0'},
     {t:'MUNDO 4 · NORDELTOPOLIS', s:'Buscá la llave dorada y rescatá a Lulu', c:'#40a8ff'}
   ];
@@ -3979,49 +4004,6 @@ function drawWaterOverlay(){
   }
 }
 
-// Mundo 2: oscuridad con "agujeros" de luz (a media resolución, barato para la GPU)
-const darkCanvas = document.createElement('canvas');
-darkCanvas.width = CW / 2; darkCanvas.height = CH / 2;
-const darkCtx = darkCanvas.getContext('2d');
-function drawDarkness(){
-  const d = darkCtx, W = darkCanvas.width, H = darkCanvas.height;
-  const arena = boss && boss.active;
-  d.globalCompositeOperation = 'source-over';
-  d.clearRect(0, 0, W, H);
-  d.fillStyle = arena ? 'rgba(6,4,18,0.5)' : 'rgba(6,4,18,0.9)';
-  d.fillRect(0, 0, W, H);
-  d.globalCompositeOperation = 'destination-out';
-  const hole = (wx, wy, r, a) => {
-    const sx = (wx - cam.x) / 2, sy = (wy + YOFF) / 2, rr = r / 2;
-    if(sx < -rr || sx > W + rr) return;
-    const g = d.createRadialGradient(sx, sy, rr * 0.2, sx, sy, rr);
-    g.addColorStop(0, 'rgba(0,0,0,' + a + ')');
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    d.fillStyle = g;
-    d.beginPath(); d.arc(sx, sy, rr, 0, Math.PI*2); d.fill();
-  };
-  if(P) hole(P.x + P.w/2, P.y + P.h/2, 158 + Math.sin(fc * 0.07) * 4, 1);
-  for(const l of lights) hole(l.x, l.y, l.r + Math.sin(fc * 0.05 + l.x) * 4, 0.95);
-  for(const s of stalacs) hole(s.x + s.w/2, s.y + 10, 34, 0.75);
-  for(const it of items) hole(it.x + 5, it.y + 5, it.golden ? 30 : 20, 0.7);
-  for(const b of playerBullets) hole(b.x, b.y, 44, 0.9);
-  for(const t of tiles){
-    if((t.t === 'qb' || t.t === 'qbLife') && !t.hit) hole(t.x + 10, t.y + 10, 34, 0.8);
-  }
-  for(const p of projectiles) hole(p.x + 6, p.y + 6, 30, 0.8);
-  for(const c of checkpoints) if(c.active) hole(c.x + 8, c.y - 12, 60, 0.9);
-  if(boss && boss.alive) hole(boss.x + boss.w/2, boss.y + boss.h/2, 120, 0.9);
-  ctx.drawImage(darkCanvas, 0, 0, CW, CH);
-  // ojos de los murciélagos: brillan en lo oscuro
-  for(const e of enemies){
-    if(e.kind !== 'bat' || e.dead) continue;
-    const x = e.x - cam.x + e.w/2, y = e.y + e.h/2 + YOFF;
-    if(x < -10 || x > CW + 10) continue;
-    ctx.fillStyle = e.dive > 0 ? '#ff4040' : '#ffd040';
-    ctx.beginPath(); ctx.arc(x - 2.2, y - 0.5, 1.3, 0, Math.PI*2); ctx.arc(x + 2.2, y - 0.5, 1.3, 0, Math.PI*2); ctx.fill();
-  }
-}
-
 // Indicadores sobre el canvas (llave, patineta/turbo)
 function drawStatus(){
   if(fc < 180) return;
@@ -4169,10 +4151,8 @@ function render(){
 
   ctx.restore();   // fin del mundo desplazado
 
-  // Oscuridad de la caverna
-  if(level === 2) drawDarkness();
 
-  // Textos flotantes (siempre legibles, incluso a oscuras)
+  // Textos flotantes
   if(floatingTexts.length){
     ctx.font = 'bold 13px system-ui, sans-serif';
     ctx.textAlign = 'center';
@@ -4277,6 +4257,7 @@ function showMsg(title, sub, btnLabel, cb){
 
 function showGameOver(){
   loopGo = false;
+  saveBest();
   const totalBones = totalBonesEarned;
   // ammo + bones reset on full game-over (3 lives lost)
   shots = 0;
@@ -4289,6 +4270,8 @@ function showGameOver(){
       <h2 class="msg-title">GAME OVER</h2>
       <p class="msg-sub">Te quedaste sin vidas</p>
       <div class="msg-stats">
+        <div class="stat-row"><span>Puntaje:</span> <strong>${score}</strong></div>
+        <div class="stat-row"><span>Récord:</span> <strong>${bestScore}</strong></div>
         <div class="stat-row"><span>Huesitos totales recolectados:</span> <strong>${totalBones}</strong></div>
         <div class="stat-row"><span>Mundo alcanzado:</span> <strong>${level}</strong></div>
       </div>
@@ -4320,6 +4303,8 @@ function showFinalVictory(){
         está a salvo gracias a <strong style="color:#ffd34d">${heroName}</strong>
       </p>
       <div class="msg-stats">
+        <div class="stat-row"><span>Puntaje:</span> <strong>${score}</strong></div>
+        <div class="stat-row"><span>Récord:</span> <strong>${bestScore}</strong></div>
         <div class="stat-row"><span>Huesitos totales:</span> <strong>${totalBones}</strong></div>
         <div class="stat-row"><span>♥ Vidas restantes:</span> <strong>${lives}</strong></div>
         <div class="stat-row"><span>Héroe:</span> <strong>${heroName}</strong></div>
