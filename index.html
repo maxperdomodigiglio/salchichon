@@ -71,115 +71,107 @@ canvas{
 }
 
 /* ════════════ CONTROLES TÁCTILES (mobile) ════════════ */
+:root{
+  /* márgenes seguros del iPhone (notch, isla, barra de inicio) */
+  --sal: env(safe-area-inset-left, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --bs: 74px;      /* tamaño de los botones */
+  --gap: 16px;     /* separación entre botones */
+}
+#sa-probe{
+  position:fixed; left:0; top:0; width:0; height:0; visibility:hidden; pointer-events:none;
+  padding: var(--sat) var(--sar) var(--sab) var(--sal);
+}
 #touch-controls{
   display:none;
-  position:fixed;
-  left:0;right:0;bottom:0;
+  position:fixed; left:0; right:0; bottom:0;
   z-index:15;
-  padding:10px 14px calc(10px + env(safe-area-inset-bottom)) 14px;
-  pointer-events:none;          /* contenedor no captura; los botones sí */
-  user-select:none;
-  -webkit-user-select:none;
-  -webkit-touch-callout:none;
-  touch-action:none;
-}
-#touch-controls .group{
-  display:flex;
   justify-content:space-between;
   align-items:flex-end;
-  width:100%;
+  padding: 0 max(16px, var(--sar)) max(14px, var(--sab)) max(16px, var(--sal));
+  pointer-events:none;
+  user-select:none; -webkit-user-select:none; -webkit-touch-callout:none;
 }
-#touch-controls .dpad{
+/* Cada grupo recibe los toques y decide qué botón está bajo el dedo */
+#touch-controls .cluster{
   position:relative;
-  width:150px;height:150px;
+  display:flex; align-items:flex-end; gap:var(--gap);
   pointer-events:auto;
+  touch-action:none;
+  -webkit-user-select:none; -webkit-touch-callout:none;
 }
-#touch-controls .dpad .key{
-  position:absolute;
-  background:linear-gradient(180deg, rgba(255,255,255,0.18), rgba(0,0,0,0.45));
-  border:2px solid rgba(255,255,255,0.35);
-  border-radius:18px;
-  backdrop-filter:blur(8px);
-  -webkit-backdrop-filter:blur(8px);
-  color:#fff;
-  font-weight:800;
-  font-size:28px;
-  display:flex;align-items:center;justify-content:center;
-  box-shadow:0 4px 16px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.2);
-  transition:transform 0.08s ease, background 0.08s ease;
-  text-shadow:0 1px 3px rgba(0,0,0,0.7);
+/* zona de toque más grande que el dibujo, para no errarle con el pulgar */
+#touch-controls .cluster::before{
+  content:''; position:absolute;
+  top:-26px; bottom:-14px; left:-18px; right:-18px;
 }
-#touch-controls .dpad .key.active{
-  background:linear-gradient(180deg, rgba(255,210,80,0.55), rgba(180,120,30,0.7));
-  border-color:rgba(255,210,80,0.9);
-  transform:scale(0.93);
-}
-#touch-controls .dpad .left { left:0;   top:45px;  width:60px; height:60px; }
-#touch-controls .dpad .right{ right:0;  top:45px;  width:60px; height:60px; }
-#touch-controls .dpad .up   { left:45px;top:0;     width:60px; height:60px; }
-/* Down se omite — no se usa en este juego, pero se puede agregar luego */
-
-#touch-controls .actions{
-  display:flex;
-  flex-direction:column;
-  gap:14px;
-  align-items:flex-end;
-  pointer-events:none;
-}
-#touch-controls .actions .row{
-  display:flex;
-  gap:14px;
-  align-items:center;
-  pointer-events:none;
-}
-#touch-controls .btn{
-  pointer-events:auto;
-  width:72px;height:72px;
-  border-radius:50%;
-  background:linear-gradient(180deg, rgba(255,160,60,0.7), rgba(180,60,20,0.8));
-  border:2px solid rgba(255,210,80,0.8);
-  color:#fff;
-  font-weight:800;
-  font-size:18px;
-  letter-spacing:0.5px;
-  display:flex;align-items:center;justify-content:center;
-  box-shadow:0 4px 16px rgba(0,0,0,0.4), inset 0 1px 0 rgba(255,255,255,0.25);
-  transition:transform 0.08s ease, filter 0.08s ease;
+#touch-controls .tbtn{
+  position:relative;
+  pointer-events:none;          /* los dibuja el botón; el toque lo resuelve el grupo */
+  display:flex; align-items:center; justify-content:center;
+  color:#fff; font-weight:800; letter-spacing:0.5px;
+  font-size:calc(var(--bs) * 0.22);
   text-shadow:0 1px 3px rgba(0,0,0,0.6);
+  border:2px solid rgba(255,255,255,0.5);
+  box-shadow:0 4px 14px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.25);
+  transition:transform 0.06s ease, filter 0.06s ease, background 0.06s ease;
 }
-#touch-controls .btn.active{ transform:scale(0.92); filter:brightness(1.3); }
-#touch-controls .btn.jump{
-  background:linear-gradient(180deg, rgba(120,255,160,0.7), rgba(40,140,60,0.8));
-  border-color:rgba(120,255,160,0.85);
-  font-size:22px;
+/* zona de toque de la pausa, un poco más grande que el ícono */
+#touch-controls .pause::after{ content:''; position:absolute; inset:-10px; border-radius:50%; }
+#touch-controls .tbtn svg{ width:46%; height:46%; fill:#fff; filter:drop-shadow(0 1px 2px rgba(0,0,0,0.6)); }
+#touch-controls .arrow{
+  width:calc(var(--bs) * 1.08); height:var(--bs);
+  border-radius:calc(var(--bs) * 0.26);
+  background:linear-gradient(180deg, rgba(255,255,255,0.22), rgba(20,16,40,0.55));
 }
-#touch-controls .btn.shoot{
-  background:linear-gradient(180deg, rgba(255,160,60,0.85), rgba(220,60,20,0.9));
-  font-size:18px;
+#touch-controls .round{
+  width:var(--bs); height:var(--bs); border-radius:50%;
 }
-#touch-controls .btn.pause{
-  width:48px;height:48px;font-size:14px;
-  background:linear-gradient(180deg, rgba(180,180,200,0.6), rgba(40,40,60,0.75));
-  border-color:rgba(180,180,200,0.7);
+#touch-controls .shoot{
+  background:linear-gradient(180deg, rgba(255,150,60,0.85), rgba(200,60,20,0.88));
+  border-color:rgba(255,210,80,0.85);
 }
-/* En pantallas táctiles MOSTRAR los controles, esconder algo del HUD */
-@media (pointer:coarse), (max-width:820px){
-  #touch-controls{ display:block; }
+#touch-controls .jump{
+  background:linear-gradient(180deg, rgba(110,240,150,0.8), rgba(30,130,60,0.88));
+  border-color:rgba(140,255,170,0.85);
+}
+#touch-controls .pause{
+  pointer-events:auto;          /* está afuera del grupo: recibe su propio toque */
+  touch-action:none;
+  position:absolute; right:0; bottom:calc(100% + 12px);
+  width:calc(var(--bs) * 0.58); height:calc(var(--bs) * 0.58); border-radius:50%;
+  background:linear-gradient(180deg, rgba(190,190,210,0.6), rgba(40,40,60,0.75));
+  border-color:rgba(200,200,220,0.7);
+}
+#touch-controls .tbtn.active{
+  transform:scale(0.92); filter:brightness(1.35);
+  border-color:#ffe060;
+}
+#touch-controls .arrow.active{
+  background:linear-gradient(180deg, rgba(255,215,90,0.7), rgba(170,110,20,0.8));
+}
+/* Mostrar los controles en pantallas táctiles */
+@media (pointer:coarse), (any-pointer:coarse), (max-width:820px){
+  #touch-controls{ display:flex; }
   #hud{ font-size:12px; padding:6px 10px; }
   #h-extra{ display:none !important; }
-  #wrapper{ justify-content:flex-start; }
   canvas{ cursor:default; }
 }
-/* Específicamente para iPhones en landscape */
-@media (pointer:coarse) and (orientation:landscape) and (max-height:480px){
-  #touch-controls{ padding:6px 10px calc(6px + env(safe-area-inset-bottom)) 10px; }
-  #touch-controls .dpad{ width:130px; height:130px; }
-  #touch-controls .dpad .left,
-  #touch-controls .dpad .right{ width:52px;height:52px; top:39px; }
-  #touch-controls .dpad .up{ width:52px;height:52px; left:39px; }
-  #touch-controls .btn{ width:62px;height:62px; }
-  #touch-controls .btn.pause{ width:42px;height:42px; }
+/* Celular acostado: botones más chicos y semitransparentes (van encima del juego) */
+@media (max-height:500px){
+  :root{ --bs: 58px; --gap: 12px; }
+  #touch-controls{ padding-bottom: max(10px, var(--sab)); }
+  #touch-controls .tbtn{ opacity:0.78; }
+  #touch-controls .tbtn.active{ opacity:1; }
+  #touch-controls .pause{ bottom:calc(100% + 10px); }
 }
+/* Tablets */
+@media (min-width:700px) and (min-height:600px){
+  :root{ --bs: 84px; --gap: 18px; }
+}
+
 
 /* ════════════ Pantalla de overlay (menús, mensajes) ════════════ */
 .overlay{
@@ -383,17 +375,19 @@ button.action-btn.secondary{
   .msg-sub{ margin:4px 0 6px 0; }
   #lulu-final{ width:120px; height:90px; }
 }
-/* Celular acostado: los controles van encima del juego y no le quitan lugar */
-@media (pointer:coarse) and (orientation:landscape){
-  #touch-controls .dpad .key, #touch-controls .btn{ opacity:0.8; }
-  #touch-controls .dpad{ width:120px; height:120px; }
-  #touch-controls .dpad .left, #touch-controls .dpad .right{ width:48px; height:48px; top:36px; }
-  #touch-controls .dpad .up{ width:48px; height:48px; left:36px; }
-  #touch-controls .dpad .key{ font-size:22px; }
-}
-#touch-controls .btn.jump{ font-size:16px; }
-#touch-controls .btn.shoot{ font-size:16px; }
 @media (max-width:520px){ #h-title{ display:none !important; } #hud{ font-size:11px; } }
+/* Márgenes seguros: nada importante debajo del notch, la isla o la barra de inicio */
+#hud{
+  padding-top: max(6px, var(--sat));
+  padding-left: max(12px, var(--sal));
+  padding-right: max(12px, var(--sar));
+}
+.overlay{
+  padding-left: max(16px, var(--sal));
+  padding-right: max(16px, var(--sar));
+  padding-top: max(10px, var(--sat));
+  padding-bottom: max(10px, var(--sab));
+}
 </style>
 </head>
 <body>
@@ -410,23 +404,17 @@ button.action-btn.secondary{
   <canvas id="c"></canvas>
 </div>
 
-<!-- ═══════════ Controles táctiles (visibles solo en mobile) ═══════════ -->
+<!-- ═══════════ Controles táctiles (visibles solo en pantallas táctiles) ═══════════ -->
+<div id="sa-probe"></div>
 <div id="touch-controls" aria-hidden="true">
-  <div class="group">
-    <div class="dpad">
-      <div class="key left"  data-key="left">◀</div>
-      <div class="key right" data-key="right">▶</div>
-      <div class="key up"    data-key="jump">▲</div>
-    </div>
-    <div class="actions">
-      <div class="row">
-        <div class="btn pause" data-key="pause">II</div>
-      </div>
-      <div class="row">
-        <div class="btn shoot" data-key="shoot">FIRE</div>
-        <div class="btn jump"  data-key="jump">JUMP</div>
-      </div>
-    </div>
+  <div class="cluster move">
+    <div class="tbtn arrow" data-key="left"><svg viewBox="0 0 24 24"><path d="M16.5 4.5 L6.5 12 L16.5 19.5 Z"/></svg></div>
+    <div class="tbtn arrow" data-key="right"><svg viewBox="0 0 24 24"><path d="M7.5 4.5 L17.5 12 L7.5 19.5 Z"/></svg></div>
+  </div>
+  <div class="cluster act">
+    <div class="tbtn round pause" data-key="pause"><svg viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg></div>
+    <div class="tbtn round shoot" data-key="shoot">FIRE</div>
+    <div class="tbtn round jump" data-key="jump">JUMP</div>
   </div>
 </div>
 
@@ -482,39 +470,55 @@ const ctx = canvas.getContext('2d', {
 const CW = 640, CH = 360, TILE = 20;
 let DPR = Math.max(1, Math.min(2.5, window.devicePixelRatio || 1));
 
+function safeArea(){
+  const pr = document.getElementById('sa-probe');
+  if(!pr || !window.getComputedStyle) return {t:0, r:0, b:0, l:0};
+  const cs = window.getComputedStyle(pr);
+  return { t: parseFloat(cs.paddingTop) || 0, r: parseFloat(cs.paddingRight) || 0,
+           b: parseFloat(cs.paddingBottom) || 0, l: parseFloat(cs.paddingLeft) || 0 };
+}
 function resizeCanvas() {
   const hudH = document.getElementById('hud').offsetHeight;
-  // Detección de mobile: si los controles táctiles están visibles, reservamos su espacio
-  const tc = document.getElementById('touch-controls');
+  const sa = safeArea();
+  const vw = window.innerWidth, vh = window.innerHeight;
+  // En vertical los controles van debajo del juego; acostado van encima, a los costados
   let ctrlH = 0;
-  if(tc){
-    const cs = window.getComputedStyle(tc);
-    // En vertical los controles van debajo del juego; acostado se superponen
-    if(cs.display !== 'none' && window.innerHeight >= window.innerWidth) ctrlH = tc.offsetHeight;
+  const tc = document.getElementById('touch-controls');
+  if(tc && window.getComputedStyle && window.getComputedStyle(tc).display !== 'none' && vh >= vw){
+    let top = vh;
+    tc.querySelectorAll('.tbtn').forEach(el => { top = Math.min(top, el.getBoundingClientRect().top); });
+    ctrlH = Math.max(0, vh - top) + 10;
   }
-  const avW = window.innerWidth;
-  const avH = window.innerHeight - hudH - ctrlH;
-  const scaleW = avW / CW;
-  const scaleH = avH / CH;
-  const scale = Math.max(0.1, Math.min(scaleW, scaleH));
+  const avW = vw - sa.l - sa.r;
+  const avH = vh - hudH - ctrlH;
+  const scale = Math.max(0.1, Math.min(avW / CW, avH / CH));
 
-  // Backing store en alta resolución para GPU
-  canvas.width = Math.floor(CW * DPR);
-  canvas.height = Math.floor(CH * DPR);
+  // Backing store en alta resolución (solo se recrea si cambia)
+  const bw = Math.floor(CW * DPR), bh = Math.floor(CH * DPR);
+  if(canvas.width !== bw || canvas.height !== bh){ canvas.width = bw; canvas.height = bh; }
 
-  const dw = Math.floor(CW * scale);
-  const dh = Math.floor(CH * scale);
-  canvas.style.width = dw + 'px';
-  canvas.style.height = dh + 'px';
+  canvas.style.width = Math.floor(CW * scale) + 'px';
+  canvas.style.height = Math.floor(CH * scale) + 'px';
 
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   if(typeof refreshMobileFlag === 'function') refreshMobileFlag();
 }
+// iOS informa las medidas nuevas un rato después de girar: se recalcula varias veces
+let _rzT = [];
+function scheduleResize(){
+  resizeCanvas();
+  _rzT.forEach(clearTimeout);
+  _rzT = [setTimeout(resizeCanvas, 120), setTimeout(resizeCanvas, 450)];
+}
 resizeCanvas();
-window.addEventListener('resize', resizeCanvas);
-window.addEventListener('orientationchange', resizeCanvas);
+window.addEventListener('resize', scheduleResize);
+window.addEventListener('orientationchange', scheduleResize);
+if(window.visualViewport && window.visualViewport.addEventListener){
+  window.visualViewport.addEventListener('resize', scheduleResize);
+}
+
 
 // ═══════════════════════════════════════════════════════════════
 //  INPUT — teclado + táctil
@@ -555,68 +559,98 @@ canvas.addEventListener('click', e=>{
 }, {passive:true});
 
 // ─── Controles táctiles para móvil (iPhone/Android) ───
+// Cada grupo (flechas / acciones) recibe el toque y elige el botón más cercano al dedo.
+// Así se puede deslizar el pulgar de ◀ a ▶ (o de FIRE a JUMP) sin levantarlo,
+// y un toque un poco afuera del dibujo igual cuenta.
 (function setupTouchControls(){
   const tc = document.getElementById('touch-controls');
-  if(!tc) return;
-  // Cada botón puede tener varios pointers activos sin perderse
-  const pressed = new Map(); // pointerId -> key
-  function press(key){
-    if(key === 'left')  K.left = true;
-    if(key === 'right') K.right = true;
-    if(key === 'jump'){ if(!K.jump) jumpTap = true; K.jump = true; }
-    if(key === 'shoot'){ if(!K.shoot) shootTap = true; K.shoot = true; }
-    if(key === 'pause'){
-      if(loopGo && !levelTransitioning){ paused = !paused; }
+  if(!tc || !tc.querySelectorAll) return;
+  const btnEls = Array.from(tc.querySelectorAll('[data-key]'));
+  const clusters = Array.from(tc.querySelectorAll('.cluster'));
+  let geo = [];
+  function measure(){
+    geo = btnEls.map(el => {
+      const r = el.getBoundingClientRect();
+      return { el, key: el.dataset.key, cl: el.closest('.cluster'),
+               cx: r.left + r.width/2, cy: r.top + r.height/2,
+               rx: Math.max(1, r.width/2), ry: Math.max(1, r.height/2) };
+    });
+  }
+  function pick(cl, x, y, allowPause){
+    let best = null, bd = Infinity;
+    for(const g of geo){
+      if(g.cl !== cl) continue;
+      if(g.key === 'pause' && !allowPause) continue;
+      const d = Math.hypot((x - g.cx) / g.rx, (y - g.cy) / g.ry);
+      const lim = g.key === 'pause' ? 1.3 : 2.0;
+      if(d < lim && d < bd){ bd = d; best = g; }
     }
-  }
-  function release(key){
-    if(key === 'left')  K.left = false;
-    if(key === 'right') K.right = false;
-    if(key === 'jump')  K.jump = false;
-    if(key === 'shoot') K.shoot = false;
-  }
-  function setActive(key, on){
-    tc.querySelectorAll('[data-key="'+key+'"]').forEach(el=>{
-      el.classList.toggle('active', !!on);
-    });
+    return best ? best.key : null;
   }
 
-  // Usamos pointer events (cubre touch + mouse + pen en iOS y Android modernos)
-  tc.querySelectorAll('[data-key]').forEach(el=>{
-    const key = el.dataset.key;
-    el.addEventListener('pointerdown', e=>{
+  const ptrs = new Map();       // dedo → {cl, key, lock}
+  let held = new Set();
+  const KEYS = ['left','right','jump','shoot'];
+  function sync(){
+    const now = new Set();
+    for(const p of ptrs.values()) if(p.key) now.add(p.key);
+    for(const k of KEYS){
+      const on = now.has(k);
+      if(on === held.has(k)) continue;
+      if(on){
+        if(k === 'jump'  && !K.jump)  jumpTap  = true;
+        if(k === 'shoot' && !K.shoot) shootTap = true;
+      }
+      K[k] = on;
+    }
+    for(const g of geo) if(g.key !== 'pause') g.el.classList.toggle('active', now.has(g.key));
+    held = now;
+  }
+  function flashPause(){
+    const el = tc.querySelector('[data-key="pause"]');
+    if(!el) return;
+    el.classList.add('active');
+    setTimeout(() => el.classList.remove('active'), 140);
+  }
+
+  clusters.forEach(cl => {
+    cl.addEventListener('pointerdown', e => {
       e.preventDefault();
-      el.setPointerCapture(e.pointerId);
-      pressed.set(e.pointerId, key);
-      press(key);
-      setActive(key, true);
+      measure();                       // siempre con la posición actual (después de rotar, etc.)
+      try { cl.setPointerCapture(e.pointerId); } catch(_){}
+      const key = pick(cl, e.clientX, e.clientY, true);
+      if(key === 'pause'){
+        if(loopGo && !levelTransitioning && !gameOver) paused = !paused;
+        flashPause();
+        ptrs.set(e.pointerId, {cl, key:null, lock:true});
+        return;
+      }
+      ptrs.set(e.pointerId, {cl, key, lock:false});
+      sync();
     });
-    const endHandler = e=>{
-      e.preventDefault();
-      pressed.delete(e.pointerId);
-      release(key);
-      // ¿Sigue presionado por otro dedo?
-      let stillDown = false;
-      for(const k of pressed.values()) if(k === key){ stillDown = true; break; }
-      if(!stillDown) setActive(key, false);
-    };
-    el.addEventListener('pointerup', endHandler);
-    el.addEventListener('pointercancel', endHandler);
-    el.addEventListener('pointerleave', endHandler);
+    cl.addEventListener('pointermove', e => {
+      const p = ptrs.get(e.pointerId);
+      if(!p || p.lock) return;
+      const key = pick(p.cl, e.clientX, e.clientY, false);
+      if(key !== p.key){ p.key = key; sync(); }
+    });
+    const end = e => { if(ptrs.delete(e.pointerId)) sync(); };
+    cl.addEventListener('pointerup', end);
+    cl.addEventListener('pointercancel', end);
+    cl.addEventListener('lostpointercapture', end);
+    // iOS: sin lupa, sin menú de mantener apretado, sin zoom por doble toque
+    cl.addEventListener('touchstart', e => e.preventDefault(), {passive:false});
+    cl.addEventListener('contextmenu', e => e.preventDefault());
   });
 
-  // Bloquear el menú contextual (long-press en iOS), pellizco-zoom y selección
-  ['contextmenu','gesturestart','gesturechange','gestureend'].forEach(ev=>{
-    tc.addEventListener(ev, e=>e.preventDefault());
-  });
-  // Bloquear double-tap zoom en iOS sobre los controles
-  let lastTap = 0;
-  tc.addEventListener('touchend', e=>{
-    const now = Date.now();
-    if(now - lastTap < 350) e.preventDefault();
-    lastTap = now;
-  }, {passive:false});
+  // Si la app pasa a segundo plano (llamada, notificación) no quedan botones trabados
+  function releaseAll(){ if(ptrs.size){ ptrs.clear(); sync(); } }
+  window.addEventListener('blur', releaseAll);
+  document.addEventListener('visibilitychange', () => { if(document.hidden) releaseAll(); });
+  ['gesturestart','gesturechange','gestureend'].forEach(ev => tc.addEventListener(ev, e => e.preventDefault()));
+  window.__touchDebug = { measure, pick: (i,x,y)=>{ measure(); return pick(clusters[i], x, y, true); } };
 })();
+
 
 // Bloquear scroll en iOS Safari cuando el usuario toca el canvas o controles
 document.addEventListener('touchmove', e=>{
@@ -3676,7 +3710,7 @@ function drawPauseOverlay(){
   ctx.shadowBlur = 8;
   ctx.fillText('|| PAUSA', CW/2, CH/2 - 10);
   ctx.font = '14px system-ui, sans-serif';
-  ctx.fillText('Pulsa P para continuar', CW/2, CH/2 + 20);
+  ctx.fillText(hasMobileControls() ? 'Tocá el botón de pausa para seguir' : 'Pulsá P para continuar', CW/2, CH/2 + 20);
   ctx.shadowBlur = 0;
   ctx.textAlign = 'left';
   ctx.restore();
