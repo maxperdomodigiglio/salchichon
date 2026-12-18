@@ -89,8 +89,8 @@ canvas{
   --sar: env(safe-area-inset-right, 0px);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
-  --bs: 74px;      /* tamaño de los botones */
-  --gap: 16px;     /* separación entre botones */
+  --bs0: 74px;     /* tamaño base de los botones */
+  --gap0: 16px;    /* separación base entre botones */
 }
 #sa-probe{
   position:fixed; left:0; top:0; width:0; height:0; visibility:hidden; pointer-events:none;
@@ -99,7 +99,7 @@ canvas{
 #touch-controls{
   display:none;
   position:fixed; left:0; right:0; bottom:0;
-  height:calc(var(--bs) * 1.75 + 14px + max(14px, var(--sab)));
+  height:calc(var(--bs0) * var(--kmax, 1) * 1.75 + 14px + max(14px, var(--sab)));
   z-index:15;
   justify-content:space-between;
   align-items:flex-end;
@@ -109,6 +109,8 @@ canvas{
 }
 /* Cada grupo recibe los toques y decide qué botón está bajo el dedo */
 #touch-controls .cluster{
+  --bs: calc(var(--bs0) * var(--k, 1));     /* cada grupo puede tener su propio tamaño */
+  --gap: calc(var(--gap0) * var(--k, 1));
   position:relative;
   display:flex; align-items:flex-end; gap:var(--gap);
   pointer-events:auto;
@@ -174,6 +176,7 @@ canvas{
   outline:2px dashed rgba(255,224,96,0.95); outline-offset:10px; border-radius:14px;
   animation:ctrlWiggle 0.9s ease-in-out infinite;
 }
+#touch-controls.editing .cluster.sel{ outline:3px solid #ffe060; }
 #touch-controls.editing .tbtn{ opacity:0.9; }
 #touch-controls.editing .move{ border-color:#ffe060; background:linear-gradient(180deg, rgba(255,215,90,0.85), rgba(170,110,20,0.9)); }
 @keyframes ctrlWiggle{ 0%,100%{transform:rotate(0)} 25%{transform:rotate(-0.6deg)} 75%{transform:rotate(0.6deg)} }
@@ -186,6 +189,11 @@ canvas{
   box-shadow:0 6px 22px rgba(0,0,0,0.5);
 }
 #ctrl-edit-bar.show{ display:flex; }
+#ctrl-edit-bar{ flex-wrap:wrap; justify-content:center; white-space:normal;
+  left:8px; right:8px; transform:none; margin:0 auto; width:fit-content; max-width:calc(100vw - 16px); box-sizing:border-box; }
+#ctrl-edit-bar .szl{ color:#ffe9a8; font-size:12px; margin-left:4px; }
+#ctrl-edit-bar button.sz{ width:38px; padding:6px 0; font-size:18px; line-height:1; }
+@media (max-width:620px){ #ctrl-edit-bar .msg{ flex-basis:100%; text-align:center; } }
 #ctrl-edit-bar button{
   font-family:inherit; font-size:13px; font-weight:800; border:none; border-radius:8px;
   padding:8px 12px; cursor:pointer; color:#1a0e00; background:linear-gradient(180deg,#ffd34d,#e89c1c);
@@ -200,7 +208,7 @@ canvas{
 }
 /* Celular acostado: botones más chicos y semitransparentes (van encima del juego) */
 @media (max-height:500px){
-  :root{ --bs: 58px; --gap: 12px; }
+  :root{ --bs0: 58px; --gap0: 12px; }
   #touch-controls .tbtn{ opacity:0.78; }
   #touch-controls .tbtn.active{ opacity:1; }
   #touch-controls .shoot.empty{ opacity:0.32; }
@@ -208,7 +216,7 @@ canvas{
 }
 /* Tablets */
 @media (min-width:700px) and (min-height:600px){
-  :root{ --bs: 84px; --gap: 18px; }
+  :root{ --bs0: 84px; --gap0: 18px; }
 }
 
 /* ════════════ Pantalla de overlay (menús, mensajes) ════════════ */
@@ -496,7 +504,10 @@ button.action-btn.secondary{
   </div>
 </div>
 <div id="ctrl-edit-bar">
-  <span>Arrastrá los controles adonde quieras</span>
+  <span class="msg">Arrastrá para mover · pellizcá o usá − + para el tamaño</span>
+  <span class="szl">Tamaño: <b id="ctrl-sel-name">todo</b></span>
+  <button class="sec sz" id="ctrl-smaller" aria-label="Más chico">−</button>
+  <button class="sec sz" id="ctrl-bigger" aria-label="Más grande">+</button>
   <button class="sec" id="ctrl-reset">Original</button>
   <button id="ctrl-done">Listo</button>
 </div>
@@ -722,6 +733,9 @@ let ctrlEditing = false;
   const btnEls = Array.from(tc.querySelectorAll('[data-key]'));
   const clusters = Array.from(tc.querySelectorAll('.cluster'));
   const MINI = {down:1, pause:1, move:1};
+  // dedo → {cl, dx, dy, x, y}. Dos dedos sobre el mismo grupo = pellizco (cambia el tamaño)
+  const drag = new Map();
+  const pinch = new Map();      // grupo → {d0, k0}
   let geo = [];
   function measure(){
     geo = btnEls.map(el => {
@@ -780,8 +794,11 @@ let ctrlEditing = false;
     const r = cl.getBoundingClientRect();
     const vw = window.innerWidth, vh = window.innerHeight;
     const pad = 6;
+    // lo que sobresale arriba del grupo (▼, pausa, ✥) también tiene que entrar en pantalla
+    let above = 0;
+    cl.querySelectorAll('.mini').forEach(m => { above = Math.max(above, r.top - m.getBoundingClientRect().top); });
     left = Math.max(pad, Math.min(vw - r.width - pad, left));
-    top  = Math.max(pad + 40, Math.min(vh - r.height - pad, top));   // 40: deja ver la barra de arriba
+    top  = Math.max(pad + Math.max(40, above + 4), Math.min(vh - r.height - pad, top));   // 40: deja ver la barra de arriba
     return [left, top];
   }
   function placeCluster(cl, left, top){
@@ -789,8 +806,56 @@ let ctrlEditing = false;
     const [l, t] = clampCluster(cl, left, top);
     cl.style.left = l + 'px'; cl.style.top = t + 'px';
   }
+  // ── Tamaño de cada grupo (0.6× a 1.7×) ──
+  const K_MIN = 0.6, K_MAX = 1.7;
+  function clusterK(cl){ return parseFloat(cl.style.getPropertyValue('--k')) || 1; }
+  function updateKmax(){ tc.style.setProperty('--kmax', String(Math.max.apply(null, clusters.map(clusterK)))); }
+  function overlapsOther(cl, m){
+    const r = cl.getBoundingClientRect();
+    return clusters.some(o => {
+      if(o === cl) return false;
+      const q = o.getBoundingClientRect();
+      return r.left < q.right + m && r.right + m > q.left && r.top < q.bottom + m && r.bottom + m > q.top;
+    });
+  }
+  function onScreen(cl){
+    const r = cl.getBoundingClientRect();
+    let top = r.top;
+    cl.querySelectorAll('.mini').forEach(m => { top = Math.min(top, m.getBoundingClientRect().top); });
+    return r.left >= 1 && r.right <= window.innerWidth - 1 && r.bottom <= window.innerHeight + 1 && top >= 1;
+  }
+  function applyK(cl, k, cx, cy){
+    cl.style.setProperty('--k', String(k));
+    if(cl.style.position === 'fixed'){
+      const r1 = cl.getBoundingClientRect();
+      placeCluster(cl, cx - r1.width/2, cy - r1.height/2);
+    }
+  }
+  function setK(cl, k){
+    k = Math.max(K_MIN, Math.min(K_MAX, Math.round(k * 100) / 100));
+    const old = clusterK(cl);
+    const r0 = cl.getBoundingClientRect();
+    const cx = r0.left + r0.width/2, cy = r0.top + r0.height/2;   // crece desde su centro
+    const wasOver = overlapsOther(cl, -2);      // ya estaban encimados de antes (los puso así el jugador)
+    applyK(cl, k, cx, cy);
+    // si al agrandarlo se sale de la pantalla o tapa al otro grupo, se queda en el máximo que entra
+    if(k > old){
+      while(k > old && (!onScreen(cl) || (!wasOver && overlapsOther(cl, 6)))){
+        k = Math.max(old, Math.round((k - 0.03) * 100) / 100);
+        applyK(cl, k, cx, cy);
+      }
+    }
+    updateKmax();
+    return k;
+  }
   function applyCtrlPos(){
+    if(drag.size) return;            // no pisar un arrastre o pellizco en curso
     const p = readPos()[orient()] || {};
+    for(const cl of clusters){
+      const s = p[cl.dataset.cl] || {};
+      cl.style.setProperty('--k', String(s.k || 1));
+    }
+    updateKmax();
     for(const cl of clusters){
       const s = p[cl.dataset.cl];
       if(s && typeof s.x === 'number'){
@@ -800,11 +865,14 @@ let ctrlEditing = false;
       }
     }
   }
-  function saveCluster(cl){
+  function saveCluster(cl, withPos){
     const r = cl.getBoundingClientRect();
     const all = readPos(); const o = orient();
     all[o] = all[o] || {};
-    all[o][cl.dataset.cl] = { x: r.left / window.innerWidth, y: r.top / window.innerHeight };
+    const prev = all[o][cl.dataset.cl] || {};
+    const s = { k: clusterK(cl) };
+    if(withPos || typeof prev.x === 'number'){ s.x = r.left / window.innerWidth; s.y = r.top / window.innerHeight; }
+    all[o][cl.dataset.cl] = s;
     writePos(all);
   }
   window.applyCtrlPos = applyCtrlPos;
@@ -816,6 +884,7 @@ let ctrlEditing = false;
     tc.classList.toggle('editing', on);
     if(bar) bar.classList.toggle('show', on);
     ptrs.clear(); sync();
+    drag.clear(); select(null);
     if(on){
       pausedBefore = paused;
       if(loopGo && !gameOver) paused = true;
@@ -823,14 +892,38 @@ let ctrlEditing = false;
       if(loopGo && !gameOver) paused = pausedBefore;
     }
   }
+  // Grupo elegido para cambiarle el tamaño (null = los dos)
+  let selCl = null;
+  const selName = document.getElementById('ctrl-sel-name');
+  function select(cl){
+    selCl = cl;
+    clusters.forEach(c => c.classList.toggle('sel', c === cl));
+    if(selName) selName.textContent = !cl ? 'todo' : (cl.dataset.cl === 'move' ? 'flechas' : 'botones');
+  }
+  function resizeSel(f){
+    for(const cl of (selCl ? [selCl] : clusters)){ setK(cl, clusterK(cl) * f); saveCluster(cl, false); }
+    if(typeof scheduleResize === 'function') scheduleResize();
+  }
   const doneBtn = document.getElementById('ctrl-done');
   const resetBtn = document.getElementById('ctrl-reset');
+  const bigBtn = document.getElementById('ctrl-bigger');
+  const smallBtn = document.getElementById('ctrl-smaller');
   if(doneBtn) doneBtn.addEventListener('click', () => setEditing(false));
   if(resetBtn) resetBtn.addEventListener('click', () => {
-    const all = readPos(); delete all[orient()]; writePos(all); applyCtrlPos();
+    const all = readPos(); delete all[orient()]; writePos(all); applyCtrlPos(); select(null);
+    if(typeof scheduleResize === 'function') scheduleResize();
   });
+  if(bigBtn) bigBtn.addEventListener('click', () => resizeSel(1.12));
+  if(smallBtn) smallBtn.addEventListener('click', () => resizeSel(1 / 1.12));
 
-  const drag = new Map();       // dedo → {cl, dx, dy}
+  function fingersOn(cl){ const a = []; for(const [id, d] of drag) if(d.cl === cl) a.push(d); return a; }
+  function startPinch(cl){
+    const f = fingersOn(cl);
+    if(f.length < 2 || pinch.has(cl)) return pinch.get(cl);
+    const pz = {a: f[0], b: f[1], d0: Math.max(20, Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y)), k0: clusterK(cl)};
+    pinch.set(cl, pz);
+    return pz;
+  }
   clusters.forEach(cl => {
     cl.addEventListener('pointerdown', e => {
       e.preventDefault();
@@ -844,7 +937,9 @@ let ctrlEditing = false;
       }
       if(ctrlEditing){
         const r = cl.getBoundingClientRect();
-        drag.set(e.pointerId, {cl, dx: e.clientX - r.left, dy: e.clientY - r.top});
+        drag.set(e.pointerId, {cl, dx: e.clientX - r.left, dy: e.clientY - r.top, x: e.clientX, y: e.clientY});
+        select(cl);
+        startPinch(cl);
         return;
       }
       if(key === 'pause'){
@@ -865,7 +960,16 @@ let ctrlEditing = false;
     });
     cl.addEventListener('pointermove', e => {
       const d = drag.get(e.pointerId);
-      if(d){ placeCluster(d.cl, e.clientX - d.dx, e.clientY - d.dy); return; }
+      if(d){
+        d.x = e.clientX; d.y = e.clientY;
+        const pz = pinch.get(d.cl) || startPinch(d.cl);
+        if(pz){
+          setK(d.cl, pz.k0 * Math.hypot(pz.a.x - pz.b.x, pz.a.y - pz.b.y) / pz.d0);
+        } else {
+          placeCluster(d.cl, e.clientX - d.dx, e.clientY - d.dy);
+        }
+        return;
+      }
       const p = ptrs.get(e.pointerId);
       if(!p || p.lock) return;
       const key = pick(p.cl, e.clientX, e.clientY, false);
@@ -873,7 +977,15 @@ let ctrlEditing = false;
     });
     const end = e => {
       const d = drag.get(e.pointerId);
-      if(d){ drag.delete(e.pointerId); saveCluster(d.cl); return; }
+      if(d){
+        drag.delete(e.pointerId);
+        const wasPinch = pinch.delete(d.cl);
+        // el dedo que queda sigue arrastrando desde donde está
+        for(const o of fingersOn(d.cl)){ const r = d.cl.getBoundingClientRect(); o.dx = o.x - r.left; o.dy = o.y - r.top; }
+        saveCluster(d.cl, d.cl.style.position === 'fixed');
+        if(wasPinch && typeof scheduleResize === 'function') scheduleResize();
+        return;
+      }
       const p = ptrs.get(e.pointerId);
       if(p && p.down) K.down = false;
       if(ptrs.delete(e.pointerId)) sync();
@@ -887,12 +999,12 @@ let ctrlEditing = false;
   });
 
   // Si la app pasa a segundo plano (llamada, notificación) no quedan botones trabados
-  function releaseAll(){ drag.clear(); K.down = false; if(ptrs.size){ ptrs.clear(); sync(); } }
+  function releaseAll(){ drag.clear(); pinch.clear(); K.down = false; if(ptrs.size){ ptrs.clear(); sync(); } }
   window.addEventListener('blur', releaseAll);
   document.addEventListener('visibilitychange', () => { if(document.hidden) releaseAll(); });
   ['gesturestart','gesturechange','gestureend'].forEach(ev => tc.addEventListener(ev, e => e.preventDefault()));
   applyCtrlPos();
-  window.__touchDebug = { measure, pick: (i,x,y)=>{ measure(); return pick(clusters[i], x, y, true); }, setEditing };
+  window.__touchDebug = { measure, pick: (i,x,y)=>{ measure(); return pick(clusters[i], x, y, true); }, setEditing, clusterK: i => clusterK(clusters[i]) };
 })();
 
 // Compatibilidad: algunas partes del juego llaman a handleTouchKey
@@ -1013,10 +1125,12 @@ function addUnderFill(){
     if(low[c] == null || b > low[c]){ low[c] = b; lowType[c] = t.t; }
     if(t.y <= 0) top0[c] = t.t;
   }
-  if(!water){
-    for(const c in low){
-      if(low[c] >= 12*TILE) tiles.push({x:c*TILE, y:low[c], w:TILE, h:CH, t:'under', base:lowType[c], hit:false});
-    }
+  for(const c in low){
+    // con agua, solo debajo de las islas (el agua las tapa por delante)
+    const lt = lowType[c];
+    if(lt === 'fall' || lt === 'bridge') continue;          // debajo de un puente hay abismo
+    if(low[c] >= 12*TILE && (!water || lt === 'sld' || lt === 'grassIsle'))
+      tiles.push({x:c*TILE, y:low[c], w:TILE, h:CH, t:'under', base:lowType[c], hit:false});
   }
   for(const c in top0){
     tiles.push({x:c*TILE, y:-YOFF-6, w:TILE, h:YOFF+6, t:'under', base:top0[c], ceil:true, hit:false});
@@ -1024,8 +1138,9 @@ function addUnderFill(){
 }
 function drawUnder(t, x, y){
   const cave = (t.base === 'stone' || t.base === 'dngnd' || inSubLevel || level === 2);
-  const c0 = cave ? '#1c1a38' : (t.base === 'sld' ? '#5e3c18' : '#6e4a26');
-  const c1 = cave ? '#0c0a1e' : (t.base === 'sld' ? '#3a2410' : '#40280f');
+  const sand = t.base === 'sand';
+  const c0 = cave ? '#1c1a38' : sand ? '#c79f52' : (t.base === 'sld' ? '#5e3c18' : '#6e4a26');
+  const c1 = cave ? '#0c0a1e' : sand ? '#9a7432' : (t.base === 'sld' ? '#3a2410' : '#40280f');
   const g = ctx.createLinearGradient(0, y, 0, y + t.h);
   if(t.ceil){ g.addColorStop(0, c1); g.addColorStop(1, c0); }
   else { g.addColorStop(0, c0); g.addColorStop(1, c1); }
@@ -1150,12 +1265,15 @@ function addLevelExtras(){
     addBoost(40); addBoost(140); addBoost(228);
     if(skateOwned){ window._skateboard.collected = true; P.skate = true; }
   }
-  if(level === 4 && water){
-    // El puente 71-74 se reemplaza por camalotes, el 153-155 por un tronco que deriva
-    tiles = tiles.filter(t => !(t.t === 'bridge' && ((t.x >= 71*TILE && t.x <= 74*TILE) || (t.x >= 153*TILE && t.x <= 155*TILE))));
-    for(const x of [71.0, 72.4, 73.8]) addPlatform({x:x*TILE, y:water.surfaceY - 8, w:30, kind:'lily'});
-    addPlatform({x:153*TILE, y:water.surfaceY - 10, w:44, kind:'log', vx:0.45, minX:152.8*TILE, maxX:154.0*TILE});
-    for(const [x,y] of [[72,9],[73,8],[74,9],[154,8]]) addBone(x, y);
+  if(level === 3 && worldNum === 1){
+    // Wonder Wiener es una playa: el piso es de arena
+    for(const t of tiles) if(t.t === 'gnd') t.t = 'sand';
+  }
+  if(level === 5 && water){
+    // Pantano: los puentes son tablones podridos que se desarman al pisarlos
+    const br = tiles.filter(t => t.t === 'bridge');
+    tiles = tiles.filter(t => t.t !== 'bridge');
+    for(const t of br) fallRow(t.x / TILE, t.x / TILE, t.y / TILE, true);
   }
   addCheckpointsAuto();
   if(fallStalacs.length && checkpoints.length){
@@ -1433,6 +1551,548 @@ function governQuality(frameMs, renderMs){
   } else if(_qFast > 900 && qualityScale < 1){
     qualityScale = Math.min(1, qualityScale / 0.75); _qFast = 0; resizeCanvas();
   }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PIEZAS TRAÍDAS DE LA VERSIÓN DE NOVIEMBRE
+//  Caverna cerrada con cristales y antorchas, puentes que se desarman,
+//  sala del jefe con puerta: el Gato Rey (Tigre / León) duerme hasta que
+//  entrás, patrulla, salta y escupe bolas de pelo.
+//  Nordeltopolis con troncos que derivan y camalotes que se hunden,
+//  agua que tapa lo sumergido, playa de arena en Wonder Wiener.
+// ═══════════════════════════════════════════════════════════════
+SOLID.add('door'); SOLID.add('sand');
+let hairballs = [];
+
+function ground(a, b, tp){ for(let x=a; x<=b; x++){ T(x, 11, tp); T(x, 12, tp); } }
+function row(a, b, y, tp){ for(let x=a; x<=b; x++) T(x, y, tp); }
+function crystal(tx){ T(tx, 10, 'crystal'); }
+function torch(tx, ty){ T(tx, ty, 'torch'); }
+function stalacAt(tx){ tiles.push({x:tx*TILE, y:2*TILE, w:TILE, h:TILE, t:'stalac', hit:false}); }
+function fallRow(a, b, y, plank){
+  for(let x=a; x<=b; x++){
+    tiles.push({x:x*TILE, y:y*TILE, w:TILE, h:TILE, t:'fall', hit:false,
+      shake:0, falling:false, vy:0, _origY:y*TILE, plank:!!plank});
+  }
+}
+function bonesAt(list){ for(const [x,y] of list) addBone(x, y); }
+function caveBat(tx, ty, spd){
+  const dir = Math.random() > 0.5 ? 1 : -1;
+  enemies.push({
+    x:tx*TILE, y:ty*TILE, w:18, h:12, vx:spd*dir, vy:0, dir,
+    alive:true, dead:false, deadT:0, fr:0, ft:0,
+    type:'fly', kind:'bat', baseSpd:spd, jumpT:0, onGround:false,
+    breathT:Math.random()*Math.PI*2,
+    flyBaseY:ty*TILE, flyAmpY:1.3*TILE, flyPhase:Math.random()*Math.PI*2,
+    flySpeedY:0.025 + Math.random()*0.012,
+    homeX:tx*TILE, patrolRange:5*TILE
+  });
+}
+function landCapi(tx, top, spd){
+  addEnemy(tx, top, {kind:'capi', spd, patrol:3*TILE});
+  const e = enemies[enemies.length - 1];
+  e.w = 24; e.h = 18; e.y = top*TILE - 18;
+}
+function swimCapi(tx, spd){
+  const e = {
+    x:tx*TILE, y:water.surfaceY - 6, w:24, h:14, vx:spd, vy:0, dir:1,
+    alive:true, dead:false, deadT:0, fr:0, ft:0,
+    type:'water', kind:'capi', baseSpd:spd, jumpT:0, onGround:false,
+    breathT:Math.random()*Math.PI*2,
+    homeX:tx*TILE, patrolRange:6*TILE, waterEnemy:true,
+    waterY:water.surfaceY - 6, patrolOnly:true, pdir:1
+  };
+  enemies.push(e);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  NIVEL 2 — CAVERNA (todos los mundos)
+// ═══════════════════════════════════════════════════════════════
+function buildLevel2(){
+  tiles=[]; enemies=[]; items=[]; parts=[];
+  window._flagX = 99999999;
+  const BS = 170, BE = 194;
+
+  ground(0, 29, 'dngnd'); ground(37, 71, 'dngnd'); ground(76, 83, 'dngnd');
+  ground(100, 135, 'dngnd'); ground(140, 196, 'dngnd');
+  for(let x=0; x<=196; x++){ T(x, 0, 'stone'); T(x, 1, 'stone'); }   // techo cerrado
+
+  // A — entrada
+  crystal(4); crystal(18); crystal(27);
+  row(8, 12, 8, 'stone'); T(10, 5, 'qb');
+  stalacAt(16); stalacAt(23);
+  fallRow(30, 36, 11);                         // puente que se desarma sobre el primer abismo
+
+  // B — zona de murciélagos
+  crystal(38); crystal(63);
+  row(40, 44, 8, 'stone');
+  row(47, 51, 6, 'stone'); T(49, 3, 'qb');
+  row(54, 58, 8, 'stone'); T(56, 5, 'qb');
+  stalacAt(53); stalacAt(61); stalacAt(66);
+
+  // C — el gran abismo
+  crystal(78);
+  row(84, 86, 9, 'stone');
+  fallRow(88, 90, 8);
+  row(92, 94, 7, 'stone'); T(93, 4, 'qbLife');     // 1ª vida
+  fallRow(96, 98, 8);
+  crystal(101);
+  stalacAt(106); stalacAt(109); stalacAt(113);
+  T(107, 7, 'qb');
+
+  // D — antesala del jefe
+  crystal(127); crystal(151); crystal(165);
+  row(122, 126, 8, 'stone');
+  row(129, 133, 6, 'stone'); T(131, 3, 'qb');
+  row(143, 147, 8, 'stone');
+  T(150, 7, 'qbLife');                              // 2ª vida
+  stalacAt(145); stalacAt(153); stalacAt(159);
+
+  // Sala del jefe: muro de entrada (la puerta baja al entrar) y muro final
+  for(let y=2; y<=6; y++) T(BS-1, y, 'stone');
+  for(let y=2; y<=10; y++) T(BE, y, 'stone');
+  row(BS+2, BS+6, 7, 'stone');
+  row(BE-7, BE-3, 7, 'stone');
+  torch(BS+1, 4); torch(BS+12, 3); torch(BE-1, 4);
+  // Munición dentro de la sala
+  items.push({x:(BS+4)*TILE+5, y:6*TILE+4, w:10, h:10, alive:true, ft:0, popup:false, golden:true});
+  items.push({x:(BE-5)*TILE+5, y:6*TILE+4, w:10, h:10, alive:true, ft:0, popup:false, golden:true});
+
+  bonesAt([
+    [9,7],[11,7],[14,10],[21,10],[25,10],
+    [31,9],[33,9],[35,9],
+    [41,7],[43,7],[48,5],[50,5],[55,7],[57,7],
+    [60,10],[65,10],
+    [72,8],[73,7],[74,7],[75,8],
+    [80,10],[85,8],[89,7],[92,6],[94,6],[97,7],
+    [103,10],[105,10],[110,10],[114,10],
+    [123,7],[125,7],[130,5],[132,5],
+    [136,8],[137,7],[138,7],[139,8],
+    [144,7],[146,7],[156,10],[160,10]
+  ]);
+
+  // Gatos caminando, gatos saltarines y murciélagos (como en noviembre)
+  [[20,4],[42,4],[67,4],[79,2],[104,4],[111,4],[142,3]].forEach(([ex,pt]) => addEnemy(ex, 11, {spd:0.8, patrol:pt*TILE}));
+  [62, 124, 155].forEach(ex => addEnemy(ex, 11, {type:'jump', spd:0.6, patrol:3*TILE}));
+  [[45,5],[57,4],[91,4],[114,5],[128,3],[147,5],[161,5]].forEach(([bx,by]) => caveBat(bx, by, 0.9));
+  // Mundos 2-4: además, gatos arriba de las plataformas
+  if(worldNum >= 2){
+    [[41,8],[55,8],[123,8],[144,8]].forEach(([ex,r]) => addEnemy(ex, r, {spd:0.7, patrol:2*TILE}));
+  }
+
+  // ── EL JEFE — Gato Rey (M1), Tigre Rey (M2), León Rey (M3/M4) ──
+  const hp = [8, 12, 16, 20][worldNum - 1] || 8;
+  const bw = worldNum >= 3 ? 56 : (worldNum === 2 ? 52 : 48);
+  const bh = worldNum >= 3 ? 42 : (worldNum === 2 ? 38 : 36);
+  boss = {
+    x:(BS+12)*TILE, y:11*TILE - bh, w:bw, h:bh,
+    hp, maxHp:hp, vx:-1, vy:0,
+    alive:true, hit:0, hitFlash:0, fr:0, ft:0,
+    angry:false, jumpT:90, onGround:false, color:'orange',
+    variant: worldNum === 1 ? 'cat' : (worldNum === 2 ? 'tiger' : 'lion'),
+    moveT:0, pauseT:0, roarT:0, eyeTrack:0, bobPhase:0, aiState:'nov',
+    nov:true, active:false, spitT:100, spitN:0,
+    aL:BS*TILE, aR:BE*TILE - bw, doorCol:BS-1, triggerX:(BS+2)*TILE
+  };
+  hairballs = [];
+
+  // Entrada al cuarto secreto del mini jefe (rata gigante) — mundos 3 y 4
+  if(worldNum >= 3){
+    pipe(80, 2);
+    window._miniEntryX = 80*TILE + TILE;
+    window._miniEntryY = 10*TILE;
+  }
+
+  applyWorldModifiers();
+  // Ratitas y gorriones afuera de la sala del jefe
+  enemies = enemies.filter(e => !((e.kind === 'rat' || e.kind === 'sparrow') && e.x >= (BS-3)*TILE));
+  removeBlockedItems();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  NIVEL 4 — NORDELTOPOLIS: troncos que derivan y camalotes
+// ═══════════════════════════════════════════════════════════════
+function buildLevel4(){
+  tiles=[]; enemies=[]; items=[]; parts=[];
+  window._flagX = 99999999;
+  window._artifacts = [];
+  window._cave4EntryX = null; window._cave4EntryY = null;
+  window._cave4ExitX = null;  window._cave4ExitY = null;
+  water = { y:12*TILE, surfaceY:11*TILE + 6 };
+
+  const islands = [
+    [1,9,11],[13,18,11],[27,32,11],[42,49,10],[54,58,11],[69,75,11],[85,90,11],
+    [107,114,11],[118,122,10],[135,141,11],[151,158,11],[165,170,11],[174,192,11]
+  ];
+  islands.forEach(([xi, xf, top]) => {
+    for(let x=xi; x<=xf; x++){
+      T(x, top, 'grassIsle');
+      for(let y=top+1; y<=12; y++) T(x, y, 'sld');
+    }
+  });
+
+  // Troncos que derivan entre islas (van y vienen)
+  const log = (minX, maxX, w, vx) => addPlatform({x:minX, y:216, w, kind:'log', vx, minX, maxX});
+  log(384, 474, 60, 0.7);
+  log(1184, 1306, 70, 0.9);
+  log(1824, 1930, 70, 0.8);
+  log(2014, 2066, 70, -0.6);
+  log(2844, 2946, 70, 0.8);
+  // Camalotes: se hunden mientras estás parado encima
+  [684,736,788, 1546,1600,1654, 2486,2540,2594,2648, 3206,3256].forEach(x => {
+    addPlatform({x, y:214, w:32, kind:'lily'});
+  });
+
+  T(16, 8, 'qb'); T(30, 8, 'qb');
+  T(45, 6, 'qbLife');                                // 1ª vida
+  T(72, 8, 'qb'); T(88, 8, 'qb'); T(111, 8, 'qb'); T(120, 6, 'qb');
+  T(155, 7, 'qbLife');                               // 2ª vida
+  T(168, 8, 'qb'); T(177, 8, 'qb');
+  row(137, 139, 8, 'sld');
+
+  // Bandera final (escalera y mástil, igual que antes)
+  for(let s=0; s<6; s++) for(let r=0; r<=s; r++) T(185+s, 10-r, 'sld');
+  for(let r=0; r<12; r++) tiles.push({x:191*TILE, y:r*TILE, w:4, h:TILE, t:'pole', hit:false});
+  window._flagX = 191*TILE;
+
+  bonesAt([
+    [3,10],[5,10],[7,10],[14,10],[17,10],
+    [20,9],[22,9],[24,9],
+    [28,10],[31,10],
+    [34,9],[37,9],[39,9],
+    [43,9],[46,9],[48,9],
+    [51,8],[52,8],
+    [55,10],[57,10],
+    [61,9],[63,9],[65,9],[67,9],
+    [70,10],[74,10],
+    [77,9],[80,9],[82,9],
+    [86,10],[89,10],
+    [93,9],[96,9],[99,9],[102,9],[105,9],
+    [109,10],[112,10],[114,10],
+    [119,9],[121,9],
+    [124,9],[127,9],[129,9],[132,9],
+    [136,10],[140,10],[137,7],[139,7],
+    [144,9],[146,9],[148,9],
+    [152,10],[154,10],[157,10],
+    [160,9],[163,9],
+    [166,10],[169,10],
+    [175,10],[177,10],[179,10],[181,10]
+  ]);
+
+  window._artifacts.push({x:11*TILE, y:water.surfaceY-12, w:14, h:18, alive:true, kind:'buoy', ft:0, decorative:true});
+  window._artifacts.push({x:61*TILE, y:water.surfaceY-12, w:14, h:18, alive:true, kind:'buoy', ft:0, decorative:true});
+  [[28,11],[86,11],[136,11],[175,11]].forEach(([x,top]) => {
+    window._artifacts.push({x:x*TILE+2, y:top*TILE-18, w:14, h:18, alive:true, kind:'reed', ft:0, decorative:true});
+  });
+
+  // Carpinchos de tierra (ninguno en las dos primeras islas)
+  [[30,11],[45,10],[48,10],[56,11],[72,11],[88,11],[110,11],[113,11],
+   [138,11],[153,11],[156,11],[168,11],[178,11]].forEach(([ex,top]) => landCapi(ex, top, 0.5));
+  // Carpinchos nadadores: no se pueden vencer, pero su lomo rebota
+  [51, 63, 98, 116, 146, 172].forEach(ex => swimCapi(ex, 0.3));
+
+  // Atajo secreto (cueva de Nordeltopolis) sobre la segunda isla
+  if(!subLevel4Used){
+    window._cave4EntryX = 15*TILE + TILE/2;
+    window._cave4EntryY = 11*TILE;
+  }
+  applyWorldModifiers();
+  removeBlockedItems();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  JEFE DE LA CAVERNA — lógica de noviembre, escalada por mundo
+// ═══════════════════════════════════════════════════════════════
+function bossLabel(){
+  return boss && boss.variant === 'tiger' ? 'TIGRE REY' : (boss && boss.variant === 'lion' ? 'LEÓN REY' : 'GATO REY');
+}
+function bossPhysicsNov(){
+  const b = boss;
+  b.vy = Math.min(b.vy + GRAV, MAX_VY);
+  b.y += b.vy;
+  b.onGround = false;
+  for(const t of tiles){
+    if(!SOLID.has(t.t) || t.x >= b.x + b.w || t.x + t.w <= b.x) continue;
+    if(aabb(b, t)){
+      if(b.vy >= 0){ b.y = t.y - b.h; b.vy = 0; b.onGround = true; }
+      else { b.y = t.y + t.h; b.vy = 0; }
+    }
+  }
+}
+function bossDieNov(){
+  const b = boss;
+  b.alive = false; b.hp = 0; hairballs = [];
+  burst(b.x + b.w/2, b.y + b.h/2, '#ffd34d', 50, 1.5);
+  burst(b.x + b.w/2, b.y + b.h/2, '#ff4040', 30, 1.4);
+  burst(b.x + b.w/2, b.y + b.h/2, '#ff8800', 35, 1.3);
+  won = true; levelTransitioning = true;
+  cam.shakeT = 24;
+  triggerBossDefeatTransition();
+}
+function bossHurtNov(n){
+  const b = boss;
+  b.hp -= n; b.hitFlash = 22;
+  cam.shakeT = 8;
+  sfxHurt();
+  burst(b.x + b.w/2, b.y + 8, '#ff4040', 16);
+  if(b.hp <= 0) bossDieNov();
+}
+function updateBossNov(){
+  const b = boss;
+  // en fácil el menú baja mucho la velocidad de los enemigos: el jefe no baja de 0.65
+  const wm = ([1, 1.15, 1.3, 1.45][worldNum - 1] || 1) * Math.max(0.65, typeof difficultyMul === 'number' ? difficultyMul : 1);
+
+  // Duerme hasta que el perro entra a la sala; ahí se cierra la puerta
+  if(!b.active){
+    if(P.x > b.triggerX && !P.dead){
+      b.active = true;
+      for(let y=7; y<=10; y++) tiles.push({x:b.doorCol*TILE, y:y*TILE, w:TILE, h:TILE, t:'door', hit:false});
+      cam.shakeT = 16; b.roarT = 30;
+      showFloatingText('¡EL ' + bossLabel() + ' DESPIERTA!', b.x + b.w/2, b.y - 30, '#ff8040');
+      sfxTone(98, 0.35, {type:'sawtooth', vol:0.26}); sfxTone(73, 0.45, {type:'square', vol:0.2, delay:0.12});
+    }
+    bossPhysicsNov();
+    return;
+  }
+
+  b.angry = b.hp <= b.maxHp/2;
+  const spd = (b.angry ? 1.9 : 1.1) * wm;
+  if(b.x <= b.aL + 4) b.vx = spd;
+  else if(b.x >= b.aR - 4) b.vx = -spd;
+  else b.vx = Math.sign(b.vx || -1) * spd;
+  b.x = Math.max(b.aL, Math.min(b.aR, b.x + b.vx));
+
+  b.jumpT--;
+  if(b.jumpT <= 0 && b.onGround){
+    b.vy = b.angry ? -10.5 : -8;
+    b.jumpT = Math.round((b.angry ? 60 : 85) / Math.sqrt(wm));
+    burst(b.x + b.w/2, b.y + b.h, '#a060ff', 10);
+    cam.shakeT = 6;
+  }
+
+  // Bolas de pelo: una rueda por el piso, la otra va en arco hacia el perro.
+  // Mundo 1: solo cuando está enojado. Mundos 2-4: desde el principio.
+  if((b.angry || worldNum >= 2) && !P.dead){
+    b.spitT--;
+    if(b.spitT <= 0){
+      b.spitT = Math.round((b.angry ? 105 : 150) / wm);
+      b.spitN++; b.roarT = 16;
+      const bx = b.x + b.w/2 - 6, dir = (P.x > b.x) ? 1 : -1;
+      if(b.spitN % 2){
+        hairballs.push({x:bx, y:11*TILE - 14, w:12, h:12, vx:dir*3.1, vy:0, grav:0.3, life:210, rot:0});
+      } else {
+        const Tt = 52, dx = (P.x + P.w/2) - (bx + 6);
+        hairballs.push({x:bx, y:b.y, w:12, h:12,
+          vx:Math.max(-5, Math.min(5, dx/Tt)), vy:((P.y - b.y)/Tt) - 0.5*0.25*Tt,
+          grav:0.25, life:210, rot:0});
+      }
+      burst(bx, b.y + 10, '#c8a080', 8);
+    }
+  }
+
+  bossPhysicsNov();
+
+  if(P.dead || P.inv > 0) return;
+  const hb = {x:b.x + 5, y:b.y + 4, w:b.w - 10, h:b.h - 4};
+  if(!aabb(P, hb)) return;
+  if(powerUpT > 0){
+    // Con la capa: el golpe vale por 3 y se pierde la capa
+    loseSuperSkin();
+    P.vy = -7; P.inv = 30;
+    bossHurtNov(3);
+  } else if(P.vy > 0.5 && P.y + P.h < b.y + b.h*0.5){
+    P.vy = -8; P.jumping = false; P.inv = 20;
+    if(b.hitFlash === 0) bossHurtNov(1);
+  } else if(b.hitFlash === 0){
+    killPlayer();
+  }
+}
+function updateHairballs(){
+  if(!hairballs.length) return;
+  if(!boss || !boss.alive){ hairballs = []; return; }
+  for(let i=hairballs.length-1; i>=0; i--){
+    const p = hairballs[i];
+    p.vy += p.grav; p.x += p.vx; p.y += p.vy; p.life--;
+    p.rot += p.vx * 0.12;
+    let gone = p.life <= 0 || p.y > KILL_Y;
+    if(!gone){
+      for(const t of tiles){
+        if(!SOLID.has(t.t) || t.x >= p.x + p.w || t.x + t.w <= p.x) continue;
+        if(aabb(p, t)){
+          if(t.y + 2 >= p.y){
+            // cae al piso y sigue rodando; se deshace contra una pared
+            p.y = t.y - p.h; p.vy = 0;
+            if(Math.abs(p.vx) < 2.6) p.vx = Math.sign(p.vx || 1) * 2.6;
+          } else { gone = true; break; }
+        }
+      }
+    }
+    // Un hueso disparado deshace la bola de pelo
+    if(!gone){
+      for(const bl of playerBullets){
+        if(bl.alive === false) continue;
+        if(bl.x + 6 > p.x && bl.x < p.x + p.w && bl.y + 6 > p.y && bl.y < p.y + p.h){ bl.alive = false; gone = true; break; }
+      }
+    }
+    if(!gone && !P.dead && P.inv === 0 && aabb(P, {x:p.x+1, y:p.y+1, w:p.w-2, h:p.h-2})){
+      killPlayer('#c8a080'); gone = true;
+    }
+    if(gone){
+      burst(p.x + p.w/2, p.y + p.h/2, '#c8a080', 6);
+      hairballs.splice(i, 1);
+    }
+  }
+}
+function drawHairballs(){
+  for(const p of hairballs){
+    const x = p.x - cam.x + p.w/2, y = p.y + p.h/2;
+    if(x < -20 || x > CW + 20) continue;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(p.rot || 0);
+    ctx.fillStyle = '#b89070';
+    ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI*2); ctx.fill();
+    ctx.strokeStyle = '#7a5838'; ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 4, 0.4, 2.6); ctx.moveTo(3, -2); ctx.arc(1, -1, 2, 0, 3.6);
+    ctx.moveTo(-6, 0); ctx.lineTo(-8, -2); ctx.moveTo(6, 1); ctx.lineTo(8, 3); ctx.moveTo(0, -6); ctx.lineTo(1, -8.5);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+// Nombre del jefe sobre la barra de vida, y "zzz" mientras duerme
+function drawBossTag(){
+  if(!boss || !boss.alive || !boss.nov || level !== 2 || inSubLevel || window._inMiniBoss) return;
+  const x = boss.x - cam.x, y = boss.y;
+  if(x > CW + 80 || x < -80) return;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.font = 'bold 9px system-ui, sans-serif';
+  ctx.lineWidth = 2.5; ctx.strokeStyle = 'rgba(0,0,0,0.75)';
+  ctx.strokeText(bossLabel(), x + boss.w/2, y - 25);
+  ctx.fillStyle = '#fff';
+  ctx.fillText(bossLabel(), x + boss.w/2, y - 25);
+  if(!boss.active){
+    ctx.font = 'bold 11px system-ui, sans-serif';
+    for(let i=0; i<3; i++){
+      const ph = ((fc * 0.6 + i * 26) % 78) / 78;
+      ctx.globalAlpha = Math.sin(ph * Math.PI);
+      ctx.fillStyle = '#cfe0ff';
+      ctx.fillText('z', x + boss.w*0.75 + ph*14 + i*3, y - 6 - ph*26);
+    }
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DIBUJO: tiles nuevos y agua por delante de lo sumergido
+// ═══════════════════════════════════════════════════════════════
+function drawNovTile(t, x, y){
+  switch(t.t){
+    case 'sand': {
+      const top = t.y === 11*TILE;
+      const g = ctx.createLinearGradient(x, y, x, y+TILE);
+      if(top){ g.addColorStop(0, '#fbe9ae'); g.addColorStop(0.25, '#f0d489'); g.addColorStop(1, '#dcb96a'); }
+      else   { g.addColorStop(0, '#dcb96a'); g.addColorStop(1, '#c79f52'); }
+      ctx.fillStyle = g;
+      ctx.fillRect(x, y, TILE + 0.5, TILE);
+      const seed = (t.x*7 + t.y*13) | 0;
+      ctx.fillStyle = 'rgba(150,110,50,0.35)';
+      for(let i=0; i<3; i++) ctx.fillRect(x + ((seed*3 + i*37) % (TILE-2)), y + 4 + ((seed + i*11) % (TILE-6)), 1.5, 1.5);
+      if(top){ ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.fillRect(x, y, TILE + 0.5, 1.5); }
+      return true;
+    }
+    case 'door': {
+      ctx.fillStyle = '#18162c';
+      ctx.fillRect(x, y, TILE, TILE);
+      const g = ctx.createLinearGradient(x, 0, x+TILE, 0);
+      g.addColorStop(0, '#6a6a80'); g.addColorStop(0.5, '#b0b0c8'); g.addColorStop(1, '#5a5a70');
+      ctx.fillStyle = g;
+      ctx.fillRect(x+2, y, 3, TILE); ctx.fillRect(x+8.5, y, 3, TILE); ctx.fillRect(x+15, y, 3, TILE);
+      ctx.fillRect(x, y+8, TILE, 3);
+      ctx.fillStyle = '#ffd34d';
+      ctx.fillRect(x+9, y+8.5, 2, 2);
+      return true;
+    }
+    case 'crystal': {
+      const pulse = 0.5 + Math.sin(fc*0.06 + t.x) * 0.5;
+      ctx.fillStyle = 'rgba(120,220,255,' + (0.14 + pulse*0.10) + ')';
+      ctx.beginPath(); ctx.arc(x+TILE/2, y+12, 20, 0, Math.PI*2); ctx.fill();
+      const cr = (bx, w, h, c1, c2) => {
+        ctx.fillStyle = c1;
+        ctx.beginPath(); ctx.moveTo(bx, y+TILE); ctx.lineTo(bx+w/2, y+TILE-h); ctx.lineTo(bx+w, y+TILE); ctx.fill();
+        ctx.fillStyle = c2;
+        ctx.beginPath(); ctx.moveTo(bx+w/2, y+TILE); ctx.lineTo(bx+w/2, y+TILE-h); ctx.lineTo(bx+w, y+TILE); ctx.fill();
+      };
+      cr(x+1, 7, 11, '#8fe8ff', '#4aa8e0');
+      cr(x+6, 9, 19, '#b8f4ff', '#58b8f0');
+      cr(x+13, 6, 9, '#c0a8ff', '#8068e0');
+      ctx.fillStyle = 'rgba(255,255,255,' + (0.5 + pulse*0.5) + ')';
+      ctx.fillRect(x+9.5, y+5, 1.5, 6);
+      return true;
+    }
+    case 'torch': {
+      ctx.fillStyle = '#5a4020';
+      ctx.fillRect(x+8, y+8, 4, 12);
+      ctx.fillStyle = '#8a8a98';
+      ctx.fillRect(x+6, y+7, 8, 3);
+      const f = Math.sin(fc*0.3 + t.x) * 1.5;
+      ctx.fillStyle = 'rgba(255,160,40,0.25)';
+      ctx.beginPath(); ctx.arc(x+10, y+2, 14 + f, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ff8020';
+      ctx.beginPath(); ctx.ellipse(x+10, y+2, 4, 7 + f, 0, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#ffe060';
+      ctx.beginPath(); ctx.ellipse(x+10, y+4, 2, 4 + f*0.5, 0, 0, Math.PI*2); ctx.fill();
+      return true;
+    }
+  }
+  return false;
+}
+// Tablón de puente podrido (pantano): tiembla y se cae después de pisarlo
+function drawPlank(t, x, y){
+  const sh = t.shake > 0 ? Math.sin(t.shake*1.4) * (t.shake > 10 ? 2 : 1) : 0;
+  const tilt = t.falling ? Math.min(0.5, (t.y - t._origY) * 0.01) : 0;
+  ctx.save();
+  ctx.translate(x + TILE/2 + sh, y + 5);
+  ctx.rotate(tilt * ((t.x / TILE) % 2 ? 1 : -1));
+  const g = ctx.createLinearGradient(0, -5, 0, 5);
+  g.addColorStop(0, t.shake > 0 ? '#b0703a' : '#9a7048');
+  g.addColorStop(0.5, t.shake > 0 ? '#7a3c18' : '#6a4a28');
+  g.addColorStop(1, '#3e2a14');
+  ctx.fillStyle = g;
+  ctx.fillRect(-TILE/2 + 0.5, -5, TILE - 1, 10);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(-TILE/2 + 0.5, -5, TILE - 1, 1.5);
+  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.fillRect(-3, -4, 1, 8);
+  ctx.fillRect(4, -3, 1, 5);
+  ctx.strokeStyle = '#4a3418'; ctx.lineWidth = 1.2;
+  ctx.beginPath(); ctx.moveTo(-TILE/2, 6); ctx.lineTo(TILE/2, 6); ctx.stroke();
+  ctx.restore();
+}
+function drawWaterOverlay(){
+  if(!water || inSubLevel) return;
+  const wy = water.surfaceY;
+  const g = ctx.createLinearGradient(0, wy, 0, wy + 80);
+  if(water.swamp){ g.addColorStop(0, 'rgba(40,90,70,0.40)'); g.addColorStop(1, 'rgba(8,30,22,0.80)'); }
+  else { g.addColorStop(0, 'rgba(70,150,210,0.40)'); g.addColorStop(1, 'rgba(16,60,110,0.78)'); }
+  ctx.fillStyle = g;
+  ctx.fillRect(0, wy + 1, CW, CH);
+  ctx.fillStyle = water.swamp ? 'rgba(190,255,210,0.35)' : 'rgba(255,255,255,0.55)';
+  for(let i=0; i<9; i++){
+    const wx = ((i * 83 - cam.x * 1.0) % (CW + 40) + CW + 40) % (CW + 40) - 20;
+    const wv = Math.sin(fc * 0.05 + i * 1.3) * 1.5;
+    ctx.fillRect(wx, wy + wv, 22, 1.5);
+  }
+}
+// Consejo de cada nivel en el cartel de inicio
+function levelTip(){
+  if(level === 1) return 'Saltá en los hongos para subir a las nubes';
+  if(level === 2) return 'Cuidado: estalactitas y puentes que se desarman';
+  if(level === 3) return worldNum === 1 ? 'Agarrá la patineta: doble salto y turbo' : 'Gallinas, pollitos y ardillas en los cables';
+  if(level === 4) return 'Cruzá en troncos y camalotes: se hunden si te quedás';
+  if(level === 5) return 'Los cocodrilos no se vencen: saltá por encima';
+  return 'preparate...';
 }
 
 
@@ -3257,252 +3917,6 @@ function buildLevel1(){
 //  Reglas: recompensas accesibles, varios bloques ? con munición
 //          y máx 2 vidas extra
 // ═══════════════════════════════════════════════════════════════
-function buildLevel2(){
-  tiles=[]; enemies=[]; items=[]; parts=[];
-  window._flagX = 99999999;
-  const BOSS_START = 168, BOSS_END = 192;
-
-  // Suelo continuo (huecos solo en zona inicial pero salvables)
-  for(let x=0; x<BOSS_END+2; x++){
-    if(x>=34 && x<=37) continue;
-    if(x>=68 && x<=71) continue;
-    if(x>=108 && x<=111) continue;
-    if(x>=145 && x<=148) continue;
-    T(x, 11, 'dngnd'); T(x, 12, 'dngnd');
-  }
-
-  // Techo
-  for(let x=0; x<BOSS_START; x++){
-    if((x>=24 && x<=30) || (x>=62 && x<=68) || (x>=98 && x<=104) || (x>=138 && x<=142)) continue;
-    T(x, 0, 'stone'); T(x, 1, 'stone');
-  }
-  for(let x=BOSS_START; x<=BOSS_END; x++){
-    T(x, 0, 'stone'); T(x, 1, 'stone');
-  }
-
-  // Plataformas
-  for(let x=6;  x<=10; x++) T(x,8,'stone');
-  for(let x=13; x<=17; x++) T(x,6,'stone');
-  for(let x=20; x<=24; x++) T(x,9,'stone');
-  for(let x=26; x<=30; x++) T(x,7,'stone');
-  for(let x=32; x<=35; x++) T(x,5,'stone');
-  for(let x=36; x<=39; x++) T(x,7,'stone'); // puente
-  for(let x=41; x<=45; x++) T(x,9,'stone');
-  for(let x=47; x<=52; x++) T(x,7,'stone');
-  for(let x=54; x<=58; x++) T(x,5,'stone');
-  for(let x=60; x<=64; x++) T(x,8,'stone');
-  for(let x=66; x<=70; x++) T(x,6,'stone'); // sobre hueco
-  for(let x=72; x<=77; x++) T(x,8,'stone');
-  for(let x=80; x<=85; x++) T(x,7,'stone');
-  for(let x=88; x<=93; x++) T(x,5,'stone');
-  for(let x=95; x<=100; x++) T(x,8,'stone');
-  for(let x=103; x<=110; x++) T(x,6,'stone'); // sobre hueco
-  for(let x=113; x<=118; x++) T(x,6,'stone');
-  for(let x=121; x<=126; x++) T(x,8,'stone');
-  for(let x=129; x<=134; x++) T(x,5,'stone');
-  for(let x=137; x<=147; x++) T(x,8,'stone'); // sobre hueco grande
-  for(let x=150; x<=155; x++) T(x,6,'stone');
-  for(let x=158; x<=167; x++) T(x,8,'stone'); // rampa de acceso al jefe
-
-  // ── Bloques ? con munición y vida extra ──
-  // Cada bloque está SEPARADO de plataformas (2+ tiles arriba) para que se golpee desde abajo.
-  // Plataformas existentes en filas: 5, 6, 7, 8, 9.
-  // Salto del jugador alcanza ~4.4 tiles arriba desde donde esté parado.
-  //
-  // Munición (qb):
-  T(8, 5, 'qb');     // sobre plataforma fila 8, accesible saltando
-  T(15, 4, 'qb');    // sobre plataforma fila 6
-  T(28, 4, 'qb');    // sobre plataforma fila 7
-  T(43, 6, 'qb');    // sobre plataforma fila 9
-  T(56, 2, 'qb');    // sobre plataforma fila 5 (alto)
-  T(75, 5, 'qb');    // sobre plataforma fila 8
-  T(83, 4, 'qb');    // sobre plataforma fila 7
-  T(98, 5, 'qb');    // sobre plataforma fila 8
-  T(116, 3, 'qb');   // sobre plataforma fila 6
-  T(123, 5, 'qb');   // sobre plataforma fila 8
-  T(140, 5, 'qb');   // sobre plataforma fila 8
-  T(153, 3, 'qb');   // sobre plataforma fila 6
-  // Vida extra (máx 2 por nivel):
-  T(50, 4, 'qbLife');  // accesible desde plataforma fila 7 (47-52)
-  T(131, 2, 'qbLife'); // accesible desde plataforma fila 5 (129-134)
-
-
-  // ── Plataformas que tiemblan y caen ──
-  [[22,9],[37,7],[45,9],[63,8],[77,8],[110,6],[125,8],[150,6]].forEach(([x,y])=>{
-    tiles.push({x:x*TILE, y:y*TILE, w:TILE, h:TILE, t:'fall',
-      hit:false, shake:0, falling:false, vy:0, _origY:y*TILE});
-  });
-
-  // Decoración
-  [3,10,28,46,72,92,118,135,156].forEach(x=>{
-    tiles.push({x:x*TILE, y:2*TILE, w:TILE, h:TILE, t:'stalac', hit:false});
-  });
-
-  // Huesos accesibles — sobre plataformas reales
-  [
-    [7,7],[8,6],[9,7],
-    [14,5],[15,4],[16,5],
-    [21,8],[23,8],
-    [27,6],[29,6],
-    [33,4],
-    [42,8],[44,8],
-    [49,6],[55,4],
-    [61,7],[63,7],
-    [67,5],[69,5],   // sobre plataforma sobre hueco
-    [73,7],[76,7],
-    [82,6],[84,6],
-    [89,4],[91,4],
-    [96,7],[99,7],
-    [105,5],[108,5],
-    [114,5],[117,5],
-    [122,7],[125,7],
-    [130,4],[133,4],
-    [138,7],[142,7],[146,7],
-    [151,5],[154,5],
-    [160,7],[164,7]
-  ].forEach(([x,y])=>addBone(x,y));
-
-  // Huesos en suelo (zona transitable)
-  [4,18,38,53,73,87,100,127,135,156].forEach(x => addBone(x, 10));
-
-  // Enemigos — DIFICULTAD ALTA: rápidos, en TODAS las alturas (suelo + plataformas)
-  // patrolRange enorme = se mueven libremente por todo el nivel
-  const N2_GLOBAL_PATROL = 999*TILE;
-  // Gatos saltarines en el SUELO (rápidos)
-  [10, 18, 27, 43, 57, 75, 87, 100, 113, 124, 137, 152].forEach(ex => {
-    const dir = Math.random()>0.5?1:-1;
-    enemies.push({
-      x:ex*TILE, y:10*TILE,
-      w:18, h:16,
-      vx: 0.95*dir, vy:0, dir: dir,
-      alive:true, dead:false, deadT:0, fr:0, ft:0,
-      type:'jump', kind:'cat',
-      baseSpd:0.95,
-      jumpT: 60+(Math.random()*50|0),
-      onGround:false,
-      breathT: Math.random()*Math.PI*2,
-      homeX: ex*TILE, patrolRange: N2_GLOBAL_PATROL
-    });
-  });
-  // Gatos caminantes en el SUELO (rápidos)
-  [22, 38, 50, 70, 80, 95, 113, 128, 144].forEach(ex => {
-    addEnemy(ex, 11, {spd:1.30, patrol: N2_GLOBAL_PATROL});
-  });
-
-  // ── GATOS EN LAS PLATAFORMAS ELEVADAS ──
-  // Spawn justo encima de cada plataforma (un tile arriba de su fila)
-  // Formato: [x_inicio_plataforma, fila_de_plataforma]
-  const platCats = [
-    [8, 8], [15, 6], [22, 9], [28, 7], [33, 5],
-    [38, 7], [43, 9], [49, 7], [56, 5], [62, 8],
-    [68, 6], [74, 8], [82, 7], [90, 5], [97, 8],
-    [106, 6], [115, 6], [123, 8], [131, 5], [141, 8],
-    [152, 6], [162, 8]
-  ];
-  platCats.forEach(([ex, platRow]) => {
-    const dir = Math.random()>0.5?1:-1;
-    enemies.push({
-      x:ex*TILE, y:(platRow-1)*TILE,
-      w:18, h:16,
-      vx: 1.10*dir, vy:0, dir: dir,
-      alive:true, dead:false, deadT:0, fr:0, ft:0,
-      type:'walk', kind:'cat',
-      baseSpd:1.10,
-      jumpT:0,
-      onGround:false,
-      breathT: Math.random()*Math.PI*2,
-      homeX: ex*TILE, patrolRange: 5*TILE
-    });
-  });
-  // Algunos gatos saltarines EN PLATAFORMAS (cambian de plataforma con saltos)
-  [[14, 6], [48, 7], [89, 5], [114, 6], [150, 6]].forEach(([ex, platRow]) => {
-    const dir = Math.random()>0.5?1:-1;
-    enemies.push({
-      x:ex*TILE, y:(platRow-1)*TILE,
-      w:18, h:16,
-      vx: 0.85*dir, vy:0, dir: dir,
-      alive:true, dead:false, deadT:0, fr:0, ft:0,
-      type:'jump', kind:'cat',
-      baseSpd:0.85,
-      jumpT: 50+(Math.random()*40|0),
-      onGround:false,
-      breathT: Math.random()*Math.PI*2,
-      homeX: ex*TILE, patrolRange: N2_GLOBAL_PATROL
-    });
-  });
-
-  // ── SALA DEL JEFE ──
-  // Pared derecha (cierra la sala)
-  for(let y=0; y<=11; y++){
-    tiles.push({x:BOSS_END*TILE, y:y*TILE, w:TILE, h:TILE, t:'stone', hit:false});
-  }
-  // NOTA: Las plataformas dentro de la sala se eliminaron para que el boss
-  // pueda moverse libremente. El jugador salta encima del boss directamente.
-
-  // Stalactitas decorativas en el techo (no son sólidas)
-  [BOSS_START+3, BOSS_START+10, BOSS_END-4].forEach(x => {
-    tiles.push({x:x*TILE, y:2*TILE, w:TILE, h:TILE, t:'stalac', hit:false});
-  });
-
-  // Munición gratis dentro de la sala (huesos dorados)
-  items.push({x:(BOSS_START+3)*TILE+6, y:9*TILE,  w:10,h:10,alive:true,ft:0,popup:false,golden:true});
-  items.push({x:(BOSS_END-4)*TILE+6,   y:9*TILE,  w:10,h:10,alive:true,ft:0,popup:false,golden:true});
-
-  // ── MURCIÉLAGOS DE CAVERNA (3 nuevos, atmósfera de mazmorra) ──
-  [[45, 3], [95, 4], [135, 3]].forEach(([ex, ey])=>{
-    const dir = Math.random()>0.5?1:-1;
-    enemies.push({
-      x:ex*TILE, y:ey*TILE,
-      w:18, h:12,
-      vx: 1.0*dir, vy:0, dir: dir,
-      alive:true, dead:false, deadT:0, fr:0, ft:0,
-      type:'fly', kind:'bat',
-      baseSpd:1.0,
-      jumpT:0,
-      onGround:false,
-      breathT: Math.random()*Math.PI*2,
-      flyBaseY: ey*TILE,
-      flyAmpY: 1.4*TILE,
-      flyPhase: Math.random()*Math.PI*2,
-      flySpeedY: 0.025 + Math.random()*0.012,
-      homeX: ex*TILE, patrolRange: 10*TILE
-    });
-  });
-
-  // ── EL JEFE — Gato Rey (M1), Tigre Rey (M2), León Rey (M3) ──
-  const bossHp = worldNum === 1 ? 8 : worldNum === 2 ? 14 : worldNum === 3 ? 22 : 30;
-  const bossVariant = worldNum === 1 ? 'cat' : (worldNum === 2 ? 'tiger' : 'lion');
-  boss = {
-    x:(BOSS_START+11)*TILE, y:9*TILE,
-    w: worldNum === 3 ? 56 : (worldNum === 2 ? 52 : 48),
-    h: worldNum === 3 ? 42 : (worldNum === 2 ? 38 : 36),
-    hp: bossHp, maxHp: bossHp,
-    vx: -1.0 * enemySpeedMul, vy:0,
-    alive:true, hit:0, hitFlash:0, fr:0, ft:0,
-    angry:false, jumpT:90, phase:1, onGround:false,
-    color:'orange',
-    variant: bossVariant,
-    // Movimiento más natural: oscilación sinusoidal extra + pausas aleatorias
-    moveT: 0,             // contador del estado de movimiento
-    pauseT: 0,            // cuándo va a pausar
-    roarT: 0,             // animación de rugido
-    eyeTrack: 0,          // dirección a la que miran los ojos
-    bobPhase: 0           // respiración corporal
-  };
-
-  // Entrada al CUARTO SECRETO DEL MINI JEFE (rata gigante) — sólo en 3-2.
-  // La caverna no tiene bocas: agregamos un TUBO VERDE sobre el suelo en x=78.
-  if(worldNum >= 3){
-    pipe(78, 2);                            // ptop fila 11, pbod fila 10
-    window._miniEntryX = 78*TILE + TILE;
-    window._miniEntryY = (12 - 2)*TILE;     // tope en fila 10
-  }
-
-  applyWorldModifiers();
-  removeBlockedItems();
-}
-
-
 // ═══════════════════════════════════════════════════════════════
 //  NIVEL 3 — WONDER WIENER (terreno tropical PLANO, no auto-scroll)
 //  Pendiente 0°, patineta accesible para recoger,
@@ -3962,181 +4376,6 @@ function buildLevel3Henhouse(){
 //  Mundo de agua con islas verdes; saltar entre ellas;
 //  carpinchos lentos pero peligrosos (algunos en agua)
 // ═══════════════════════════════════════════════════════════════
-function buildLevel4(){
-  tiles=[]; enemies=[]; items=[]; parts=[];
-  window._flagX = 99999999;
-  window._artifacts = [];
-  // Hot-spot secreto: entrada al subnivel 4 (cueva atajo)
-  // Sin indicador visual. El jugador descubre el punto.
-  window._cave4EntryX = null;
-  window._cave4EntryY = null;
-  window._cave4ExitX = null;
-  window._cave4ExitY = null;
-  // Hay agua: si caes en ella, mueres
-  water = { y: 12*TILE, surfaceY: 11*TILE + 6 };
-
-  const islands = [
-    // [xStart, xEnd, top]
-    [1,   8,   11],   // isla inicial grande
-    [12,  17,  11],
-    [21,  25,  11],
-    [29,  33,  11],   // espacio entre = saltable (~3 tiles)
-    [37,  43,  10],   // un poco más alta
-    [47,  51,  11],
-    [55,  62,  11],   // más larga, contiene 2 carpinchos
-    [66,  70,  11],
-    [75,  79,  11],
-    [83,  88,  10],
-    [92,  98,  11],
-    [102, 106, 11],
-    [110, 117, 11],   // grande
-    [121, 125, 11],
-    [129, 133, 10],
-    [137, 142, 11],
-    [146, 152, 11],
-    [156, 161, 11],
-    [165, 172, 11],   // grande final
-    [176, 181, 11],
-    [185, 192, 11]    // isla final
-  ];
-
-  // Construir islas como bloques de tierra verde
-  // Cada isla = top fila 'grassIsle', filas debajo hasta agua = 'sld' marrón
-  islands.forEach(([xi, xf, top])=>{
-    for(let x=xi; x<=xf; x++){
-      T(x, top, 'grassIsle');
-      for(let y=top+1; y<=12; y++) T(x, y, 'sld');
-    }
-  });
-
-  // Algunas pasarelas opcionales entre islas (puentes de madera)
-  // pasarela 1: entre isla 4 (29-33) y 5 (37-43) — saltable, pero opcional
-  // [Opcional] sólo agregar pasarelas en saltos un poco más largos:
-  // entre 25 e 29 (gap=3) — sin pasarela
-  // entre 51 y 55 (gap=3) — sin pasarela
-  // entre 88 y 92 (gap=3) y 98-102 (gap=3) — sin pasarela
-  // entre 117 y 121 — sin pasarela
-  // Para gaps de 4 tiles (más difícil), pasarela:
-  // 33→37 (gap=3, isla a +1 de altura), agregamos pasarela a la altura intermedia
-  for(let x=34; x<=36; x++) T(x, 10, 'bridge');
-  // 70→75 (gap=4): agregar pasarela
-  for(let x=71; x<=74; x++) T(x, 11, 'bridge');
-  // 152→156 (gap=3): pasarela media
-  for(let x=153; x<=155; x++) T(x, 11, 'bridge');
-
-  // Pequeños bloques '?' flotantes accesibles desde islas mediante salto
-  T(15, 8, 'qb');           // sobre isla 12-17
-  T(40, 7, 'qbLife');       // 1ª vida extra del nivel
-  T(58, 8, 'qb');
-  T(60, 8, 'qb');
-  T(86, 7, 'qb');
-  T(112, 8, 'qb');
-  T(114, 8, 'qb');
-  T(140, 7, 'qbLife');      // 2ª vida extra
-  T(168, 8, 'qb');
-  T(170, 8, 'qb');
-  T(189, 8, 'qb');
-
-  // Plataformas decorativas (rocas musgosas / nenúfares)
-  for(let x=18; x<=20; x++) T(x, 8, 'sld');
-  for(let x=44; x<=46; x++) T(x, 9, 'sld');
-  for(let x=72; x<=74; x++) T(x, 8, 'sld');
-  for(let x=126; x<=128; x++) T(x, 8, 'sld');
-  for(let x=162; x<=164; x++) T(x, 9, 'sld');
-  for(let x=182; x<=184; x++) T(x, 8, 'sld');
-
-  // Bandera final — en la isla 185-192
-  for(let s=0; s<6; s++){
-    for(let r=0; r<=s; r++) T(186+s, 10-r, 'sld');
-  }
-  for(let r=0; r<12; r++){
-    tiles.push({x:191*TILE, y:r*TILE, w:4, h:TILE, t:'pole', hit:false});
-  }
-  window._flagX = 191*TILE;
-
-  // ── HUESOS — distribuidos sobre las islas, accesibles ──
-  [
-    [3,10],[5,10],[7,10],
-    [13,10],[15,10],[17,10],
-    [22,10],[24,10],
-    [30,10],[32,10],
-    [38,9],[40,9],[42,9],
-    [48,10],[50,10],
-    [56,10],[58,10],[60,10],[62,10],
-    [67,10],[69,10],
-    [76,10],[78,10],
-    [84,9],[86,9],[88,9],
-    [93,10],[95,10],[97,10],
-    [103,10],[105,10],
-    [111,10],[114,10],[116,10],
-    [122,10],[124,10],
-    [130,9],[132,9],
-    [138,10],[140,10],[142,10],
-    [147,10],[149,10],[151,10],
-    [157,10],[159,10],[161,10],
-    [166,10],[169,10],[171,10],
-    [177,10],[179,10],
-    [186,10],[188,10],[190,10]
-  ].forEach(([x,y]) => addBone(x,y));
-
-  // ── ARTEFACTOS NORDELTOPOLIS — buques, boyas, juncos ──
-  [[25,9,'buoy'], [80,9,'reed'], [125,9,'buoy'], [175,9,'reed']].forEach(([x,y,kind])=>{
-    window._artifacts.push({
-      x:x*TILE+4, y:y*TILE+4, w:14, h:18, alive:true, kind, ft:0, decorative:true
-    });
-  });
-
-  // ── CARPINCHOS — DIFICULTAD +40% (más cantidad y +40% velocidad) ──
-  // Algunos en islas (terrestres), otros en el agua (acuáticos)
-  // ATENCIÓN: la isla inicial (1-8) DEBE estar libre. El primer carpincho
-  // aparece a partir de la isla 3 (x≈22) para dar tiempo al jugador.
-  [22, 31, 39, 48, 58, 67, 77, 86, 95, 104, 113, 123, 130, 138, 149, 158, 167, 178, 188].forEach(ex=>{
-    const dir = Math.random()>0.5?1:-1;
-    enemies.push({
-      x:ex*TILE, y:10*TILE,
-      w:24, h:18,
-      vx: 0.78*dir, vy:0, dir: dir,
-      alive:true, dead:false, deadT:0, fr:0, ft:0,
-      type:'walk', kind:'capi',
-      baseSpd:0.78,
-      jumpT:0,
-      onGround:false,
-      breathT: Math.random()*Math.PI*2,
-      homeX: ex*TILE, patrolRange: 3*TILE,
-      waterEnemy:false
-    });
-  });
-  // Capi acuático — flota en el agua, sigue al jugador horizontal (más velocidad, más cantidad)
-  // ATENCIÓN: el primer acuático aparece a partir de x=27 para que el jugador tenga margen.
-  [27, 45, 53, 65, 75, 88, 100, 118, 134, 148, 155, 172, 184].forEach(ex=>{
-    const dir = Math.random()>0.5?1:-1;
-    enemies.push({
-      x:ex*TILE, y: water.surfaceY - 12,
-      w:24, h:14,
-      vx: 0.66*dir, vy:0, dir: dir,
-      alive:true, dead:false, deadT:0, fr:0, ft:0,
-      type:'water', kind:'capi',
-      baseSpd:0.66,
-      jumpT:0,
-      onGround:false,
-      breathT: Math.random()*Math.PI*2,
-      homeX: ex*TILE, patrolRange: 6*TILE,
-      waterEnemy:true,
-      waterY: water.surfaceY - 12
-    });
-  });
-  // Hot-spot secreto del subnivel 4 (cueva atajo de Nordeltopolis):
-  // Sobre la isla 12-17 (centro x=15) — el jugador debe descubrirlo solo.
-  // Solo activo si todavía no se usó en este mundo.
-  if(!subLevel4Used){
-    window._cave4EntryX = 15*TILE + TILE/2;   // centro de tile 15
-    window._cave4EntryY = 11*TILE;            // tope de la isla
-  }
-  applyWorldModifiers();
-  removeBlockedItems();
-}
-
-
 // ═══════════════════════════════════════════════════════════════
 //  NIVEL 5 — PANTANO NOCTURNO
 //  Mundo nocturno con aguas pantanosas oscuras.
@@ -4431,7 +4670,7 @@ function resolveY(obj, onHead){
     if(aabb(obj, t)){
       if(obj.vy >= 0){
         obj.y = t.y - obj.h; obj.vy = 0; obj.onGround = true;
-        if(t.t==='fall' && !t.falling) t.shake = 24;
+        if(t.t==='fall' && !t.falling && !t.shake && obj === P) t.shake = 26;
       } else {
         obj.y = t.y + t.h; obj.vy = 0;
         if(onHead && !headHit) headHit = t;
@@ -4735,7 +4974,12 @@ function updateEnemies(){
     // ─── CARPINCHO ACUÁTICO ───
     if(e.type === 'water'){
       e.y = e.waterY + Math.sin(fc * 0.04 + e.breathT) * 2;
-      const targetDir = (P.x > e.x) ? 1 : -1;
+      let targetDir = (P.x > e.x) ? 1 : -1;
+      if(e.patrolOnly){
+        if(e.x > e.homeX + e.patrolRange) e.pdir = -1;
+        else if(e.x < e.homeX - e.patrolRange) e.pdir = 1;
+        targetDir = e.pdir || 1;
+      }
       const targetVx = targetDir * e.baseSpd;
       e.vx += (targetVx - e.vx) * 0.012;
 
@@ -5234,6 +5478,7 @@ function updateBoss(){
     updateBoss5();
     return;
   }
+  if(boss.nov){ updateBossNov(); return; }
 
   const arenaL = 168*TILE;
   const arenaR = 192*TILE - boss.w;
@@ -6281,7 +6526,7 @@ function updateFallTiles(){
     if(t.falling){
       if(!t.vy) t.vy = 0;
       t.vy += 0.55; t.y += t.vy;
-      if(t.y > CH + 40){
+      if(t.y > KILL_Y + 400 && !(P.x + P.w > t.x - 4 && P.x < t.x + t.w + 4 && P.y < t._origY + TILE && P.y + P.h > t._origY - 40)){
         t.y = t._origY; t.vy = 0; t.falling = false; t.shake = 0;
       }
     }
@@ -6509,7 +6754,7 @@ function updatePlayerBullets(){
       }
     }
     // Colisión con jefe (gato rey nivel 2, carpincho madre nivel 5)
-    if(boss && boss.alive){
+    if(boss && boss.alive && boss.active !== false){
       if(b.x+5>boss.x && b.x<boss.x+boss.w && b.y+5>boss.y && b.y<boss.y+boss.h){
         b.alive = false;
         boss.hp--; boss.hitFlash = 14;
@@ -7628,6 +7873,7 @@ function drawTile(t){
       break;
     }
     case 'under': { drawUnder(t, x, y); break; }
+    case 'sand': case 'door': case 'crystal': case 'torch': { drawNovTile(t, x, y); break; }
     case 'ftop':
     case 'fbod': {
       if(t.hx == null){ ctx.fillStyle = '#c82020'; ctx.fillRect(x+3, y, TILE-6, TILE); break; }
@@ -7807,6 +8053,7 @@ function drawTile(t){
       break;
     }
     case 'fall': {
+      if(t.plank){ drawPlank(t, x, y); break; }
       const shake = t.shake>0 ? Math.sin(t.shake*1.4) * (t.shake>10?2:1) : 0;
       ctx.globalAlpha = t.falling ? 0.65 : 1;
       const g = ctx.createLinearGradient(x+shake, y, x+shake, y+TILE);
@@ -7915,28 +8162,22 @@ function renderBG1(c){
   c.beginPath(); c.arc(CW*0.85, 60, 22, 0, Math.PI*2); c.fill();
 }
 function renderBG2(c){
+  // Caverna: roca oscura con vetas, sin cielo
   const g = c.createLinearGradient(0, 0, 0, CH);
-  g.addColorStop(0, '#0a0820');
-  g.addColorStop(0.5, '#1a1248');
-  g.addColorStop(1, '#0c0a30');
+  g.addColorStop(0, '#0c0a1e');
+  g.addColorStop(0.5, '#1a1640');
+  g.addColorStop(1, '#0a0818');
   c.fillStyle = g;
   c.fillRect(0, 0, CW, CH);
-  // Estrellas estáticas
-  c.fillStyle = 'rgba(220,200,255,0.7)';
-  for(let i=0;i<60;i++){
-    const x = (i*73 % CW);
-    const y = ((i*41) % (CH*0.6));
-    const s = i%4===0 ? 2 : 1;
-    c.fillRect(x, y, s, s);
+  c.fillStyle = 'rgba(90,80,150,0.10)';
+  for(let i=0;i<26;i++){
+    const x = (i*97) % CW, y = 60 + ((i*61) % (CH-120));
+    c.beginPath(); c.ellipse(x, y, 30 + (i%4)*14, 8 + (i%3)*5, (i%5)*0.3, 0, Math.PI*2); c.fill();
   }
-  // Luna brillante
-  c.fillStyle = 'rgba(255,255,200,0.2)';
-  c.beginPath(); c.arc(CW*0.18, 60, 38, 0, Math.PI*2); c.fill();
-  c.fillStyle = '#fff8c4';
-  c.beginPath(); c.arc(CW*0.18, 60, 24, 0, Math.PI*2); c.fill();
-  c.fillStyle = 'rgba(180,160,100,0.3)';
-  c.beginPath(); c.arc(CW*0.18+8, 56, 4, 0, Math.PI*2); c.fill();
-  c.beginPath(); c.arc(CW*0.18-6, 64, 3, 0, Math.PI*2); c.fill();
+  c.fillStyle = 'rgba(160,220,255,0.35)';
+  for(let i=0;i<40;i++){
+    c.fillRect((i*73) % CW, 70 + ((i*41) % (CH-150)), 1.5, 1.5);
+  }
 }
 function renderBG3(c){
   // Cielo tropical
@@ -11254,9 +11495,9 @@ function drawLevelIntro(){
   ctx.fillStyle = '#fff';
   ctx.font = 'bold 18px system-ui, sans-serif';
   ctx.fillText(info.n, CW/2, CH/2 + 18);
-  ctx.font = 'bold 11px system-ui, sans-serif';
-  ctx.fillStyle = '#888';
-  ctx.fillText('preparate...', CW/2, CH/2 + 38);
+  ctx.font = 'bold 13px system-ui, sans-serif';
+  ctx.fillStyle = '#ffe9a8';
+  ctx.fillText(levelTip(), CW/2, CH/2 + 40);
   ctx.textAlign = 'left';
   ctx.restore();
 }
@@ -11540,6 +11781,8 @@ function render(){
   }
   if(window._inMiniBoss) drawMiniBoss();
   drawBossProjectiles();
+  drawHairballs();
+  drawBossTag();
 
   // Portal de salida del subnivel 4 (cueva atajo) — arco de piedra + vórtice giratorio
   if(inSubLevel && window._cave4ExitX != null){
@@ -11638,6 +11881,8 @@ function render(){
     ctx.restore();
   }
 
+  drawWaterOverlay();
+
   // particles
   for(const p of parts){
     if(p.text){
@@ -11734,7 +11979,7 @@ function step(){
 
   if(!frozen){
     updatePlatforms();
-    if(level === 2 && !inSubLevel) updateFallStalacs();
+    if(level === 2 && !inSubLevel){ updateFallStalacs(); updateHairballs(); }
     if(level < 4){
       updatePlayer();
       updateEnemies();
